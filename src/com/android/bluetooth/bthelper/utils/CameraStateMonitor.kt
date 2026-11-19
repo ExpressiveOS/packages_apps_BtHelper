@@ -99,7 +99,6 @@ class CameraStateMonitor(private val context: Context) {
                 "com.oppo.camera",
                 "com.sec.android.app.camera",
                 "org.codeaurora.snapcam",
-                "org.lineageos.aperture",
             )
     }
 }
