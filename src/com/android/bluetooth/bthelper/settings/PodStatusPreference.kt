@@ -1,0 +1,142 @@
+/*
+ * SPDX-FileCopyrightText: 2026 The ExpressiveOS Project
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * License-Filename: LICENSE
+ */
+package com.android.bluetooth.bthelper.settings
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.util.AttributeSet
+import android.view.View
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.preference.Preference
+import androidx.preference.PreferenceViewHolder
+import com.android.bluetooth.bthelper.R
+import com.android.bluetooth.bthelper.utils.PodsStatusSnapshot
+import com.android.settingslib.widget.GroupSectionDividerMixin
+import com.android.settingslib.widget.theme.R as themeR
+
+class PodStatusPreference @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : Preference(context, attrs), GroupSectionDividerMixin {
+
+    private var snapshot: PodsStatusSnapshot = PodsStatusSnapshot()
+
+    init {
+        layoutResource = R.layout.preference_pod_status
+        isSelectable = false
+        isPersistent = false
+        isVisible = false
+    }
+
+    fun updateSnapshot(newSnapshot: PodsStatusSnapshot) {
+        snapshot = newSnapshot
+        val shouldShow = newSnapshot.connected && newSnapshot.hasAnyValidBattery
+        if (isVisible != shouldShow) {
+            isVisible = shouldShow
+        }
+        notifyChanged()
+    }
+
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        holder.isDividerAllowedAbove = false
+        holder.isDividerAllowedBelow = false
+
+        val iconView = holder.findViewById(R.id.pod_model_icon) as? ImageView
+        val titleView = holder.findViewById(R.id.pod_model_title) as? TextView
+        val multiRow = holder.findViewById(R.id.pod_multi_battery_row)
+        val singleRow = holder.findViewById(R.id.pod_single_battery_row)
+
+        iconView?.setImageResource(snapshot.iconRes)
+        titleView?.text = snapshot.modelName.ifBlank { context.getString(R.string.app_name) }
+
+        if (snapshot.isSingleDevice) {
+            multiRow?.visibility = View.GONE
+            singleRow?.visibility = View.VISIBLE
+            bindBatteryPill(
+                container = holder.findViewById(R.id.pill_headset_container),
+                icon = holder.findViewById(R.id.pill_headset_icon) as? ImageView,
+                valueView = holder.findViewById(R.id.pill_headset_value) as? TextView,
+                level = snapshot.headsetBattery,
+                charging = snapshot.headsetCharging,
+                labelPrefix = context.getString(R.string.pod_battery_headset_label),
+            )
+        } else {
+            multiRow?.visibility = View.VISIBLE
+            singleRow?.visibility = View.GONE
+
+            bindBatteryPill(
+                container = holder.findViewById(R.id.pill_left_container),
+                icon = holder.findViewById(R.id.pill_left_icon) as? ImageView,
+                valueView = holder.findViewById(R.id.pill_left_value) as? TextView,
+                level = snapshot.leftBattery,
+                charging = snapshot.leftCharging,
+                labelPrefix = context.getString(R.string.pod_battery_left_short),
+            )
+            bindBatteryPill(
+                container = holder.findViewById(R.id.pill_right_container),
+                icon = holder.findViewById(R.id.pill_right_icon) as? ImageView,
+                valueView = holder.findViewById(R.id.pill_right_value) as? TextView,
+                level = snapshot.rightBattery,
+                charging = snapshot.rightCharging,
+                labelPrefix = context.getString(R.string.pod_battery_right_short),
+            )
+            bindBatteryPill(
+                container = holder.findViewById(R.id.pill_case_container),
+                icon = holder.findViewById(R.id.pill_case_icon) as? ImageView,
+                valueView = holder.findViewById(R.id.pill_case_value) as? TextView,
+                level = snapshot.caseBattery,
+                charging = snapshot.caseCharging,
+                labelPrefix = context.getString(R.string.pod_battery_case_short),
+            )
+        }
+    }
+
+    private fun bindBatteryPill(
+        container: View?,
+        icon: ImageView?,
+        valueView: TextView?,
+        level: Int,
+        charging: Boolean,
+        labelPrefix: String,
+    ) {
+        val valid = level in 0..100
+        val low = valid && level <= 20 && !charging
+
+        val (bgRes, fgRes) = when {
+            charging && valid ->
+                themeR.color.settingslib_materialColorPrimaryContainer to
+                    themeR.color.settingslib_materialColorOnPrimaryContainer
+            low ->
+                themeR.color.settingslib_materialColorErrorContainer to
+                    themeR.color.settingslib_materialColorOnErrorContainer
+            valid ->
+                themeR.color.settingslib_materialColorSecondaryContainer to
+                    themeR.color.settingslib_materialColorOnSecondaryContainer
+            else ->
+                themeR.color.settingslib_materialColorSurfaceContainerHigh to
+                    themeR.color.settingslib_materialColorOnSurfaceVariant
+        }
+
+        val bgColor = context.getColor(bgRes)
+        val fgColor = context.getColor(fgRes)
+
+        (container?.background?.mutate() as? GradientDrawable)?.setColor(bgColor)
+            ?: container?.setBackgroundTintList(ColorStateList.valueOf(bgColor))
+
+        icon?.imageTintList = ColorStateList.valueOf(fgColor)
+        valueView?.setTextColor(fgColor)
+        valueView?.fontFeatureSettings = "tnum"
+        valueView?.text = when {
+            !valid -> context.getString(R.string.pod_battery_unavailable_format, labelPrefix)
+            charging -> context.getString(R.string.pod_battery_charging_format, labelPrefix, level)
+            else -> context.getString(R.string.pod_battery_percent_format, labelPrefix, level)
+        }
+        container?.alpha = if (valid) 1f else 0.72f
+    }
+}

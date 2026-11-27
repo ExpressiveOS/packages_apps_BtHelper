@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   SPDX-FileCopyrightText: TheParasiteProject
+  SPDX-FileCopyrightText: 2026 The ExpressiveOS Project
   SPDX-License-Identifier: GPL-3.0-or-later
   License-Filename: LICENSE
 -->
@@ -8,56 +9,82 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:title="@string/settings_title">
 
-    <SwitchPreferenceCompat
-        android:key="automatic_ear_detection"
-        android:defaultValue="true"
-        android:title="@string/automatic_ear_detection_title" />
+    <com.android.bluetooth.bthelper.settings.PodStatusPreference
+        android:key="pod_status_header" />
 
-    <SwitchPreferenceCompat
-        android:key="personalized_volume"
-        android:defaultValue="false"
-        android:title="@string/personalized_volume_title" 
-        android:summary="@string/personalized_volume_summary" />
+    <PreferenceCategory
+        android:key="category_ear_detection"
+        android:title="@string/category_ear_detection_title">
 
-    <SwitchPreferenceCompat
-        android:key="conversational_awareness"
-        android:defaultValue="false"
-        android:title="@string/conversational_awareness_title" 
-        android:summary="@string/conversational_awareness_summary" />
+        <SwitchPreferenceCompat
+            android:key="automatic_ear_detection"
+            android:defaultValue="true"
+            android:title="@string/automatic_ear_detection_title" />
 
-    <SwitchPreferenceCompat
-        android:key="conversational_awareness_pause_music"
-        android:defaultValue="false"
-        android:title="@string/conversational_awareness_pause_music_title" 
-        android:summary="@string/conversational_awareness_pause_music_summary" />
+        <SwitchPreferenceCompat
+            android:key="disconnect_when_not_wearing"
+            android:defaultValue="false"
+            android:dependency="automatic_ear_detection"
+            android:title="@string/disconnect_when_not_wearing_title" />
+    </PreferenceCategory>
 
-    <SwitchPreferenceCompat
-        android:key="relative_conversational_awareness_volume"
-        android:defaultValue="true"
-        android:title="@string/relative_conversational_awareness_volume_title" 
-        android:summary="@string/relative_conversational_awareness_volume_summary" />
+    <PreferenceCategory
+        android:key="category_conversational_awareness"
+        android:title="@string/category_conversational_awareness_title">
 
-    <SwitchPreferenceCompat
-        android:key="head_gestures"
-        android:defaultValue="true"
-        android:title="@string/head_gestures_title" 
-        android:summary="@string/head_gestures_summary" />
+        <SwitchPreferenceCompat
+            android:key="personalized_volume"
+            android:defaultValue="false"
+            android:title="@string/personalized_volume_title"
+            android:summary="@string/personalized_volume_summary" />
 
-    <SwitchPreferenceCompat
-        android:key="disconnect_when_not_wearing"
-        android:defaultValue="false"
-        android:title="@string/disconnect_when_not_wearing_title" />
+        <SwitchPreferenceCompat
+            android:key="conversational_awareness"
+            android:defaultValue="false"
+            android:title="@string/conversational_awareness_title"
+            android:summary="@string/conversational_awareness_summary" />
 
-    <SwitchPreferenceCompat
-        android:key="use_alternate_head_tracking_packets"
-        android:defaultValue="false"
-        android:title="@string/use_alternate_head_tracking_packets_title"
-        android:summary="@string/use_alternate_head_tracking_packets_summary" />
+        <SwitchPreferenceCompat
+            android:key="relative_conversational_awareness_volume"
+            android:defaultValue="true"
+            android:dependency="conversational_awareness"
+            android:title="@string/relative_conversational_awareness_volume_title"
+            android:summary="@string/relative_conversational_awareness_volume_summary" />
 
-    <SwitchPreferenceCompat
-        android:key="low_latency_audio_pref"
-        android:defaultValue="false"
-        android:title="@string/low_latency_audio_title"
-        android:summary="@string/low_latency_audio_summary" />
+        <SwitchPreferenceCompat
+            android:key="conversational_awareness_pause_music"
+            android:defaultValue="false"
+            android:dependency="conversational_awareness"
+            android:title="@string/conversational_awareness_pause_music_title"
+            android:summary="@string/conversational_awareness_pause_music_summary" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="category_head_gestures"
+        android:title="@string/category_head_gestures_title">
+
+        <SwitchPreferenceCompat
+            android:key="head_gestures"
+            android:defaultValue="true"
+            android:title="@string/head_gestures_title"
+            android:summary="@string/head_gestures_summary" />
+
+        <SwitchPreferenceCompat
+            android:key="use_alternate_head_tracking_packets"
+            android:defaultValue="false"
+            android:title="@string/use_alternate_head_tracking_packets_title"
+            android:summary="@string/use_alternate_head_tracking_packets_summary" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:key="category_audio"
+        android:title="@string/category_audio_title">
+
+        <SwitchPreferenceCompat
+            android:key="low_latency_audio_pref"
+            android:defaultValue="false"
+            android:title="@string/low_latency_audio_title"
+            android:summary="@string/low_latency_audio_summary" />
+    </PreferenceCategory>
 
 </PreferenceScreen>

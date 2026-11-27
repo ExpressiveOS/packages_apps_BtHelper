@@ -2,10 +2,12 @@
 <!--
   SPDX-FileCopyrightText: LibrePods Contributors
   SPDX-FileCopyrightText: TheParasiteProject
+  SPDX-FileCopyrightText: 2026 The ExpressiveOS Project
   SPDX-License-Identifier: GPL-3.0-or-later
   License-Filename: LICENSE
 -->
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources xmlns:tools="http://schemas.android.com/tools"
+    xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_name" translatable="false">Bluetooth Devices Helper</string>
 
     <!-- Settings title -->
@@ -14,7 +16,23 @@
     <!-- More settings title -->
     <string name="more_settings_title">@string/settings_title</string>
     <string name="more_settings_subtitle">Relative volume, ear detection, and more</string>
-  
+
+    <!-- Section categories -->
+    <string name="category_ear_detection_title">Wearing detection</string>
+    <string name="category_conversational_awareness_title">Volume &amp; conversation</string>
+    <string name="category_head_gestures_title">Head gestures</string>
+    <string name="category_audio_title">Audio</string>
+
+    <!-- Pod battery status header -->
+    <string name="pod_status_connected_subtitle">Connected · Live battery status</string>
+    <string name="pod_battery_left_short">L</string>
+    <string name="pod_battery_right_short">R</string>
+    <string name="pod_battery_case_short">Case</string>
+    <string name="pod_battery_headset_label">Battery</string>
+    <string name="pod_battery_percent_format"><xliff:g id="component" example="L">%1$s</xliff:g> <xliff:g id="level" example="95">%2$d</xliff:g>%%</string>
+    <string name="pod_battery_charging_format">⚡ <xliff:g id="component" example="L">%1$s</xliff:g> <xliff:g id="level" example="95">%2$d</xliff:g>%%</string>
+    <string name="pod_battery_unavailable_format"><xliff:g id="component" example="Case">%1$s</xliff:g> —</string>
+
     <!-- Automatic ear detection -->
     <string name="automatic_ear_detection_title">Automatic ear detection</string>
 

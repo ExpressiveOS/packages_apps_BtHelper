@@ -79,6 +79,8 @@ import com.android.bluetooth.bthelper.utils.HeadTracking
 import com.android.bluetooth.bthelper.utils.KeyStorageManager
 import com.android.bluetooth.bthelper.utils.MediaController
 import com.android.bluetooth.bthelper.utils.PodsA2dpListener
+import com.android.bluetooth.bthelper.utils.PodsStatusSnapshot
+import com.android.bluetooth.bthelper.utils.PodsStatusState
 import com.android.bluetooth.bthelper.utils.PodsUuidListener
 import com.android.bluetooth.bthelper.utils.StemAction
 import com.android.bluetooth.bthelper.utils.UuidReceiver
@@ -1262,6 +1264,7 @@ class PodsService :
         keyStorageManager = null
 
         AACPManager.disconnected()
+        PodsStatusState.clear()
 
         serviceScope.cancel()
 
@@ -1596,6 +1599,21 @@ class PodsService :
 
             chargingMain = leftCharging && rightCharging
             batteryUnified = min(leftBattery.toDouble(), rightBattery.toDouble()).toInt()
+
+            PodsStatusState.update(
+                PodsStatusSnapshot(
+                    connected = true,
+                    modelName = regularPods?.model ?: (device.alias ?: device.name ?: ""),
+                    iconRes = regularPods?.drawable ?: R.drawable.ic_earbuds,
+                    isSingleDevice = false,
+                    leftBattery = leftBattery,
+                    rightBattery = rightBattery,
+                    caseBattery = caseBattery,
+                    leftCharging = leftCharging,
+                    rightCharging = rightCharging,
+                    caseCharging = caseCharging,
+                )
+            )
         } else {
             val singlePods: SinglePods? = airpods as SinglePods?
             if (!isMetaDataSet && singlePods != null) {
@@ -1622,6 +1640,17 @@ class PodsService :
                     ?.status == BatteryStatus.CHARGING
             batteryUnified =
                 batteryNotif.getBattery().find { it.component == BatteryComponent.HEADSET }?.level
+
+            PodsStatusState.update(
+                PodsStatusSnapshot(
+                    connected = true,
+                    modelName = singlePods?.model ?: (device.alias ?: device.name ?: ""),
+                    iconRes = singlePods?.drawable ?: R.drawable.ic_headphones,
+                    isSingleDevice = true,
+                    headsetBattery = batteryUnified ?: BluetoothDevice.BATTERY_LEVEL_UNKNOWN,
+                    headsetCharging = chargingMain == true,
+                )
+            )
         }
 
         if (!isMetaDataSet) {
