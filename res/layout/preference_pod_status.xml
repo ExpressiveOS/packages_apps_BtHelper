@@ -48,7 +48,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:fontFamily="google-sans-flex"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:textAppearance="@style/TextAppearance.SettingsLib.TitleMedium.Emphasized"
                     android:textColor="@color/settingslib_materialColorOnSurface" />
 
@@ -58,6 +58,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:fontFamily="google-sans-flex"
+                    android:maxLines="3"
                     android:text="@string/pod_status_connected_subtitle"
                     android:textAppearance="@style/TextAppearance.SettingsLib.BodyMedium"
                     android:textColor="@color/settingslib_materialColorOnSurfaceVariant" />
@@ -79,9 +80,9 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_pod_battery_pill"
                 android:gravity="center"
-                android:minHeight="44dp"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
+                android:minHeight="48dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="8dp"
                 android:paddingVertical="8dp">
 
                 <ImageView
@@ -96,10 +97,12 @@
                     android:id="@+id/pill_left_value"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
                     android:fontFamily="google-sans-flex"
                     android:fontFeatureSettings="tnum"
-                    android:singleLine="true"
+                    android:gravity="center"
+                    android:maxLines="2"
                     android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
                     android:textColor="@color/settingslib_materialColorOnSecondaryContainer"
                     android:textStyle="bold" />
@@ -116,9 +119,9 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_pod_battery_pill"
                 android:gravity="center"
-                android:minHeight="44dp"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
+                android:minHeight="48dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="8dp"
                 android:paddingVertical="8dp">
 
                 <ImageView
@@ -133,10 +136,12 @@
                     android:id="@+id/pill_right_value"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
                     android:fontFamily="google-sans-flex"
                     android:fontFeatureSettings="tnum"
-                    android:singleLine="true"
+                    android:gravity="center"
+                    android:maxLines="2"
                     android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
                     android:textColor="@color/settingslib_materialColorOnSecondaryContainer"
                     android:textStyle="bold" />
@@ -153,9 +158,9 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_pod_battery_pill"
                 android:gravity="center"
-                android:minHeight="44dp"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
+                android:minHeight="48dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="8dp"
                 android:paddingVertical="8dp">
 
                 <ImageView
@@ -170,10 +175,12 @@
                     android:id="@+id/pill_case_value"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
                     android:fontFamily="google-sans-flex"
                     android:fontFeatureSettings="tnum"
-                    android:singleLine="true"
+                    android:gravity="center"
+                    android:maxLines="2"
                     android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
                     android:textColor="@color/settingslib_materialColorOnSecondaryContainer"
                     android:textStyle="bold" />
@@ -194,7 +201,7 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_pod_battery_pill"
                 android:gravity="center_vertical"
-                android:minHeight="44dp"
+                android:minHeight="48dp"
                 android:orientation="horizontal"
                 android:paddingHorizontal="16dp"
                 android:paddingVertical="8dp">
@@ -212,9 +219,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:ellipsize="end"
                     android:fontFamily="google-sans-flex"
                     android:fontFeatureSettings="tnum"
-                    android:singleLine="true"
+                    android:maxLines="2"
                     android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
                     android:textColor="@color/settingslib_materialColorOnSecondaryContainer"
                     android:textStyle="bold" />

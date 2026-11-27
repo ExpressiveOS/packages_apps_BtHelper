@@ -27,7 +27,7 @@ android_app {
         "androidx.slice_slice-builders",
         "kotlin-stdlib",
         "kotlin-stdlib-jdk7",
-        "PlatformComposeCore",
+        "androidx.compose.ui_ui",
         "SettingsLib",
         "SettingsLibSettingsTheme",
         "custom-sdk_org.lsposed.hiddenapibypass_hiddenapibypass",

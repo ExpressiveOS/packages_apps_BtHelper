@@ -11,7 +11,7 @@
     <string name="app_name" translatable="false">Bluetooth Devices Helper</string>
 
     <!-- Settings title -->
-    <string name="settings_title">More settings</string>
+    <string name="settings_title">Earbuds settings</string>
 
     <!-- More settings title -->
     <string name="more_settings_title">@string/settings_title</string>
@@ -25,13 +25,22 @@
 
     <!-- Pod battery status header -->
     <string name="pod_status_connected_subtitle">Connected · Live battery status</string>
+    <string name="pod_status_connected_waiting_subtitle">Connected · Waiting for battery status</string>
+    <string name="pod_status_disconnected_title">No earbuds connected</string>
+    <string name="pod_status_disconnected_subtitle">Connect supported Bluetooth earbuds to view live battery levels and audio controls.</string>
     <string name="pod_battery_left_short">L</string>
     <string name="pod_battery_right_short">R</string>
     <string name="pod_battery_case_short">Case</string>
     <string name="pod_battery_headset_label">Battery</string>
+    <string name="pod_battery_left_a11y">Left earbud</string>
+    <string name="pod_battery_right_a11y">Right earbud</string>
+    <string name="pod_battery_case_a11y">Charging case</string>
     <string name="pod_battery_percent_format"><xliff:g id="component" example="L">%1$s</xliff:g> <xliff:g id="level" example="95">%2$d</xliff:g>%%</string>
     <string name="pod_battery_charging_format">⚡ <xliff:g id="component" example="L">%1$s</xliff:g> <xliff:g id="level" example="95">%2$d</xliff:g>%%</string>
     <string name="pod_battery_unavailable_format"><xliff:g id="component" example="Case">%1$s</xliff:g> —</string>
+    <string name="pod_battery_a11y_charging"><xliff:g id="component" example="Left earbud">%1$s</xliff:g> <xliff:g id="level" example="95">%2$d</xliff:g>%%, charging</string>
+    <string name="pod_battery_a11y_level"><xliff:g id="component" example="Left earbud">%1$s</xliff:g> <xliff:g id="level" example="95">%2$d</xliff:g>%%</string>
+    <string name="pod_battery_a11y_unavailable"><xliff:g id="component" example="Charging case">%1$s</xliff:g> battery unavailable</string>
 
     <!-- Automatic ear detection -->
     <string name="automatic_ear_detection_title">Automatic ear detection</string>
@@ -54,14 +63,15 @@
 
     <!-- Advanced -->
     <string name="use_alternate_head_tracking_packets_title">Alternate head tracking packets</string>
-    <string name="use_alternate_head_tracking_packets_summary">Sending different data to AirPods for requesting/stopping head tracking. Enable this option if head tracking doesn\'t work.</string>
+    <string name="use_alternate_head_tracking_packets_summary">Send alternate head-tracking packets to AirPods. Enable this option if head tracking doesn\'t work.</string>
 
     <!-- Disconnect when not wearing -->
     <string name="disconnect_when_not_wearing_title">Disconnect when not wearing</string>
 
     <!-- Low latency audio -->
     <string name="low_latency_audio_title">Low latency audio</string>
-    <string name="low_latency_audio_summary">Reduce audio delays.\nRequires reconnecting AirPods after turn on. It may increase battery consumption.</string>
+    <string name="low_latency_audio_summary">Reduce audio delay.
+Requires reconnecting AirPods and may increase battery usage.</string>
     <string name="low_latency_audio_slice_subtitle">Requires reconnecting AirPods.</string>
 
     <!-- Head gesture -->

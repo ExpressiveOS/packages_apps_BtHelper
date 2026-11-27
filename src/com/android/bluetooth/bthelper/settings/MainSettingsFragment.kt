@@ -61,10 +61,8 @@ class MainSettingsFragment : SettingsBasePreferenceFragment(), OnPreferenceChang
         )
 
         switchKeys.forEach { key ->
-            findPreference<SwitchPreferenceCompat>(key)?.apply {
-                isEnabled = true
-                onPreferenceChangeListener = this@MainSettingsFragment
-            }
+            findPreference<SwitchPreferenceCompat>(key)?.onPreferenceChangeListener =
+                this@MainSettingsFragment
         }
 
         val audioCategory = findPreference<PreferenceCategory>(KEY_CATEGORY_AUDIO)

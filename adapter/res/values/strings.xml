@@ -8,7 +8,7 @@
     <string name="app_name" translatable="false">Bluetooth Devices Helper Adapter</string>
 
     <!-- Settings title -->
-    <string name="settings_title">More settings</string>
+    <string name="settings_title">Earbuds settings</string>
 
     <!-- More settings title -->
     <string name="more_settings_title">@string/settings_title</string>
