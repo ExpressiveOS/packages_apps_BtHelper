@@ -45,7 +45,7 @@ class CameraStateMonitor(private val context: Context) {
     fun onDestroy() {
         cameraManager?.unregisterAvailabilityCallback(availabilityCallback)
         cameraManager = null
-        listeners.clear()
+        synchronized(listenersLock) { listeners.clear() }
     }
 
     private val availabilityCallback =
@@ -63,7 +63,8 @@ class CameraStateMonitor(private val context: Context) {
         }
 
     private fun handleCameraStateChange(isCameraOpen: Boolean) {
-        if (!isCameraOpen || listeners.isEmpty()) return
+        val hasListeners = synchronized(listenersLock) { listeners.isNotEmpty() }
+        if (!isCameraOpen || !hasListeners) return
 
         val foregroundPackage = foregroundPackageName
 
@@ -82,6 +83,9 @@ class CameraStateMonitor(private val context: Context) {
                 info?.topActivity?.packageName
             } catch (e: RemoteException) {
                 Log.e(TAG, "Failed to query ActivityTaskManager", e)
+                null
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Permission denied querying ActivityTaskManager", e)
                 null
             }
         }

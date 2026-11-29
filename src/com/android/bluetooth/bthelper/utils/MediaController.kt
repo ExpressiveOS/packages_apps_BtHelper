@@ -49,6 +49,7 @@ object MediaController : SharedPreferences.OnSharedPreferenceChangeListener {
         @Synchronized set
 
     private var handler: Handler? = null
+    private var volumeTransitionRunnable: Runnable? = null
     private val cb: AudioManager.AudioPlaybackCallback =
         object : AudioManager.AudioPlaybackCallback() {
             override fun onPlaybackConfigChanged(
@@ -134,8 +135,11 @@ object MediaController : SharedPreferences.OnSharedPreferenceChangeListener {
         sharedPreferences = null
         audioManager?.unregisterAudioPlaybackCallback(cb)
         audioManager = null
+        volumeTransitionRunnable?.let { handler?.removeCallbacks(it) }
+        volumeTransitionRunnable = null
         handler?.removeCallbacksAndMessages(null)
         handler = null
+        initialVolume = null
         isRegistered = false
     }
 
@@ -250,22 +254,40 @@ object MediaController : SharedPreferences.OnSharedPreferenceChangeListener {
 
     @Synchronized
     private fun smoothVolumeTransition(fromVolume: Int, toVolume: Int) {
-        val step = if (fromVolume < toVolume) 1 else -1
-        val delay = 50L
-        var currentVolume = fromVolume
         val audioManager = this.audioManager ?: return
         val handler = this.handler ?: return
 
-        handler.post(
+        volumeTransitionRunnable?.let { handler.removeCallbacks(it) }
+        volumeTransitionRunnable = null
+
+        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val clampedTarget = toVolume.coerceIn(0, maxVolume)
+        var currentVolume = fromVolume.coerceIn(0, maxVolume)
+        if (currentVolume == clampedTarget) return
+
+        val step = if (currentVolume < clampedTarget) 1 else -1
+        val delay = 50L
+
+        val runnable =
             object : Runnable {
                 override fun run() {
-                    if (currentVolume != toVolume) {
+                    if (currentVolume != clampedTarget) {
                         currentVolume += step
                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, currentVolume, 0)
-                        handler.postDelayed(this, delay)
+                        if (currentVolume != clampedTarget) {
+                            handler.postDelayed(this, delay)
+                        } else {
+                            synchronized(this@MediaController) {
+                                if (volumeTransitionRunnable === this) {
+                                    volumeTransitionRunnable = null
+                                }
+                            }
+                        }
                     }
                 }
             }
-        )
+
+        volumeTransitionRunnable = runnable
+        handler.post(runnable)
     }
 }

@@ -44,9 +44,9 @@ class A2dpReceiver(val listener: PodsA2dpListener) : BroadcastReceiver() {
         handler.removeCallbacksAndMessages(null)
         _context = context
         context.registerReceiver(this, a2dpFilter, Context.RECEIVER_EXPORTED)
+        isRegistered = true
         _device = device
         handler.postDelayed(timeoutRunnable, TIMEOUT_MILLIS)
-        isRegistered = true
     }
 
     @Synchronized
@@ -81,9 +81,15 @@ class A2dpReceiver(val listener: PodsA2dpListener) : BroadcastReceiver() {
             return
         }
 
-        _context?.unregisterReceiver(this)
-        _context = null
-        _device = null
-        handler.removeCallbacksAndMessages(null)
+        try {
+            _context?.unregisterReceiver(this)
+        } catch (_: IllegalArgumentException) {
+        } finally {
+            isRegistered = false
+            _context = null
+            _device = null
+            handler.removeCallbacks(timeoutRunnable)
+            handler.removeCallbacksAndMessages(null)
+        }
     }
 }

@@ -47,7 +47,7 @@ class SliceCreator(
             settingRow.setSubtitle(summary)
         }
 
-        var sa: SliceAction? = null
+        val sa: SliceAction
         if (type == Constants.SLICE_TOGGLE) {
             sa = getToggleSlice(iconCompat)
             settingRow.addEndItem(sa)
@@ -64,17 +64,22 @@ class SliceCreator(
 
     private val broadcastIntent: PendingIntent
         get() {
-            val intent: Intent = Intent(context, SliceBroadcastReceiver::class.java)
-            val intentExtra: Intent = Intent(context, SliceBroadcastReceiver::class.java)
-            intent
-                .setAction(sliceIntentAction)
-                .putExtra(extraIntent, intentExtra)
-                .putExtra(action, extra)
+            val intent = Intent(context, SliceBroadcastReceiver::class.java)
+            val intentExtra = Intent(context, SliceBroadcastReceiver::class.java)
+            if (sliceIntentAction.isNotEmpty()) {
+                intent.setAction(sliceIntentAction)
+            } else {
+                intent.setAction(action)
+            }
+            if (extraIntent.isNotEmpty()) {
+                intent.putExtra(extraIntent, intentExtra)
+            }
+            intent.putExtra(action, extra)
             return PendingIntent.getBroadcast(
                 context,
                 0, /* requestCode */
                 intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
 
@@ -84,12 +89,17 @@ class SliceCreator(
     }
 
     private fun getMainSettingsSlice(iconCompat: IconCompat, sliceUri: Uri): SliceAction {
-        val intent: Intent = Intent(context, MainSettingsActivity::class.java)
-        val intentExtra: Intent = Intent(context, MainSettingsActivity::class.java)
-        intent
-            .setAction(sliceIntentAction)
-            .putExtra(extraIntent, intentExtra)
-            .putExtra(action, extra)
+        val intent = Intent(context, MainSettingsActivity::class.java)
+        val intentExtra = Intent(context, MainSettingsActivity::class.java)
+        if (sliceIntentAction.isNotEmpty()) {
+            intent.setAction(sliceIntentAction)
+        } else {
+            intent.setAction(action)
+        }
+        if (extraIntent.isNotEmpty()) {
+            intent.putExtra(extraIntent, intentExtra)
+        }
+        intent.putExtra(action, extra)
         val pendingIntent: PendingIntent =
             PendingIntent.getActivity(
                 context,

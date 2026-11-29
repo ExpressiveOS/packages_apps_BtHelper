@@ -9,8 +9,11 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
@@ -47,7 +50,7 @@ class PodStatusPreference @JvmOverloads constructor(
         val iconView = holder.findViewById(R.id.pod_model_icon) as? ImageView
         val titleView = holder.findViewById(R.id.pod_model_title) as? TextView
         val subtitleView = holder.findViewById(R.id.pod_model_subtitle) as? TextView
-        val multiRow = holder.findViewById(R.id.pod_multi_battery_row)
+        val multiRow = holder.findViewById(R.id.pod_multi_battery_row) as? LinearLayout
         val singleRow = holder.findViewById(R.id.pod_single_battery_row)
 
         if (!snapshot.connected) {
@@ -94,6 +97,7 @@ class PodStatusPreference @JvmOverloads constructor(
         } else {
             multiRow?.visibility = View.VISIBLE
             singleRow?.visibility = View.GONE
+            applyMultiBatteryLayoutForFontScale(holder, multiRow)
 
             bindBatteryPill(
                 container = holder.findViewById(R.id.pill_left_container),
@@ -122,6 +126,88 @@ class PodStatusPreference @JvmOverloads constructor(
                 labelPrefix = context.getString(R.string.pod_battery_case_short),
                 a11yLabel = context.getString(R.string.pod_battery_case_a11y),
             )
+        }
+    }
+
+    private fun applyMultiBatteryLayoutForFontScale(
+        holder: PreferenceViewHolder,
+        multiRow: LinearLayout?,
+    ) {
+        if (multiRow == null) return
+        val stacked = context.resources.configuration.fontScale >= LARGE_FONT_STACK_THRESHOLD
+        val density = context.resources.displayMetrics.density
+        val dp1 = (1f * density).toInt().coerceAtLeast(1)
+        val dp4 = (4f * density).toInt()
+        val dp8 = (8f * density).toInt()
+        val dp16 = (16f * density).toInt()
+
+        multiRow.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+
+        val pills = listOf(
+            (holder.findViewById(R.id.pill_left_container) as? LinearLayout) to
+                (holder.findViewById(R.id.pill_left_value) as? TextView),
+            (holder.findViewById(R.id.pill_right_container) as? LinearLayout) to
+                (holder.findViewById(R.id.pill_right_value) as? TextView),
+            (holder.findViewById(R.id.pill_case_container) as? LinearLayout) to
+                (holder.findViewById(R.id.pill_case_value) as? TextView),
+        )
+        for ((pill, valueView) in pills) {
+            if (pill != null) {
+                val lp =
+                    (pill.layoutParams as? LinearLayout.LayoutParams)
+                        ?: LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                if (stacked) {
+                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                    lp.weight = 0f
+                    pill.orientation = LinearLayout.HORIZONTAL
+                    pill.gravity = Gravity.CENTER_VERTICAL
+                    pill.setPadding(dp16, dp8, dp16, dp8)
+                } else {
+                    lp.width = 0
+                    lp.weight = 1f
+                    pill.orientation = LinearLayout.VERTICAL
+                    pill.gravity = Gravity.CENTER
+                    pill.setPadding(dp8, dp8, dp8, dp8)
+                }
+                pill.layoutParams = lp
+            }
+            if (valueView != null) {
+                val vlp =
+                    (valueView.layoutParams as? LinearLayout.LayoutParams)
+                        ?: LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                if (stacked) {
+                    vlp.topMargin = 0
+                    vlp.setMarginStart(dp8)
+                    valueView.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                } else {
+                    vlp.topMargin = dp4
+                    vlp.setMarginStart(0)
+                    valueView.gravity = Gravity.CENTER
+                }
+                valueView.layoutParams = vlp
+            }
+        }
+
+        val spacers = listOf(
+            holder.findViewById(R.id.pill_spacer_1),
+            holder.findViewById(R.id.pill_spacer_2),
+        )
+        for (spacer in spacers) {
+            val slp = spacer?.layoutParams ?: continue
+            if (stacked) {
+                slp.width = dp1
+                slp.height = dp8
+            } else {
+                slp.width = dp8
+                slp.height = dp1
+            }
+            spacer.layoutParams = slp
         }
     }
 
@@ -172,5 +258,9 @@ class PodStatusPreference @JvmOverloads constructor(
             else -> context.getString(R.string.pod_battery_a11y_level, a11yLabel, level)
         }
         container?.alpha = 1f
+    }
+
+    companion object {
+        private const val LARGE_FONT_STACK_THRESHOLD = 1.5f
     }
 }

@@ -50,8 +50,12 @@ class GestureProcessor {
     private val MAX_VALID_ORIENTATION_VALUE = 6000
 
     init {
-        while (horizontalAvgBuffer.size < 3) horizontalAvgBuffer.add(0.0)
-        while (verticalAvgBuffer.size < 3) verticalAvgBuffer.add(0.0)
+        synchronized(horizontalAvgBuffer) {
+            while (horizontalAvgBuffer.size < 3) horizontalAvgBuffer.add(0.0)
+        }
+        synchronized(verticalAvgBuffer) {
+            while (verticalAvgBuffer.size < 3) verticalAvgBuffer.add(0.0)
+        }
     }
 
     fun processHeadOrientation(horizontal: Int, vertical: Int, audio: GestureFeedback) {
@@ -105,15 +109,24 @@ class GestureProcessor {
     }
 
     private fun detectPeaksAndTroughs() {
-        if (horizontalBuffer.size < 4 || verticalBuffer.size < 4) return
+        val hSnapshot =
+            synchronized(horizontalBuffer) {
+                if (horizontalBuffer.size < 4) return
+                ArrayList(horizontalBuffer)
+            }
+        val vSnapshot =
+            synchronized(verticalBuffer) {
+                if (verticalBuffer.size < 4) return
+                ArrayList(verticalBuffer)
+            }
 
-        val hValues = horizontalBuffer.takeLast(4)
-        val vValues = verticalBuffer.takeLast(4)
+        val hValues = hSnapshot.takeLast(4)
+        val vValues = vSnapshot.takeLast(4)
         val hVariance = calculateVariance(hValues)
         val vVariance = calculateVariance(vValues)
 
         processDirectionChanges(
-                horizontalBuffer,
+                hSnapshot,
                 horizontalIncreasing,
                 hVariance,
                 horizontalPeaks,
@@ -122,7 +135,7 @@ class GestureProcessor {
             ?.let { horizontalIncreasing = it }
 
         processDirectionChanges(
-                verticalBuffer,
+                vSnapshot,
                 verticalIncreasing,
                 vVariance,
                 verticalPeaks,
@@ -142,7 +155,7 @@ class GestureProcessor {
 
         val current = buffer.last()
         val prev = buffer[buffer.size - 2]
-        var increasing = isIncreasing ?: (current > prev)
+        val increasing = isIncreasing ?: (current > prev)
 
         val dynamicThreshold = max(50.0, min(directionChangeThreshold.toDouble(), variance / 3))
 
@@ -206,12 +219,16 @@ class GestureProcessor {
     }
 
     private fun calculateRhythmConsistency(): Double {
-        if (peakIntervals.size < 2) return 0.0
+        val intervals =
+            synchronized(peakIntervals) {
+                if (peakIntervals.size < 2) return 0.0
+                ArrayList(peakIntervals)
+            }
 
-        val meanInterval = peakIntervals.average()
+        val meanInterval = intervals.average()
         if (meanInterval == 0.0) return 0.0
 
-        val variances = peakIntervals.map { (it / meanInterval - 1.0).pow(2) }
+        val variances = intervals.map { (it / meanInterval - 1.0).pow(2) }
         val consistency = 1.0 - min(1.0, variances.average() / rhythmConsistencyThreshold)
         return max(0.0, consistency)
     }
@@ -220,11 +237,12 @@ class GestureProcessor {
         extremes: List<Triple<Int, Double, Long>>,
         isVertical: Boolean,
     ): Double {
-        if (extremes.size < getRequiredExtremes()) return 0.0
+        val required = getRequiredExtremes()
+        if (extremes.size < required) return 0.0
 
         val sortedExtremes = extremes.sortedBy { it.first }
 
-        val recent = sortedExtremes.takeLast(getRequiredExtremes())
+        val recent = sortedExtremes.takeLast(required)
 
         val avgAmplitude = recent.map { abs(it.second) }.average()
         val amplitudeFactor = min(1.0, avgAmplitude / 600)
@@ -238,13 +256,17 @@ class GestureProcessor {
         val isolationFactor =
             if (isVertical) {
                 val vertAmplitude = recent.map { abs(it.second) }.average()
-                val horizVals = horizontalBuffer.takeLast(recent.size * 2)
-                val horizAmplitude = horizVals.map { abs(it) }.average()
+                val horizVals =
+                    synchronized(horizontalBuffer) { horizontalBuffer.takeLast(recent.size * 2) }
+                val horizAmplitude =
+                    if (horizVals.isEmpty()) 0.0 else horizVals.map { abs(it) }.average()
                 min(1.0, vertAmplitude / (horizAmplitude + 0.1) * 1.2)
             } else {
                 val horizAmplitude = recent.map { abs(it.second) }.average()
-                val vertVals = verticalBuffer.takeLast(recent.size * 2)
-                val vertAmplitude = vertVals.map { abs(it) }.average()
+                val vertVals =
+                    synchronized(verticalBuffer) { verticalBuffer.takeLast(recent.size * 2) }
+                val vertAmplitude =
+                    if (vertVals.isEmpty()) 0.0 else vertVals.map { abs(it) }.average()
                 min(1.0, horizAmplitude / (vertAmplitude + 0.1) * 1.2)
             }
 
@@ -255,9 +277,11 @@ class GestureProcessor {
     }
 
     fun getRequiredExtremes(): Int {
-        if (movementSpeedIntervals.isEmpty()) return MIN_REQUIRED_EXTREMES
-
-        val avgInterval = movementSpeedIntervals.average()
+        val avgInterval =
+            synchronized(movementSpeedIntervals) {
+                if (movementSpeedIntervals.isEmpty()) return MIN_REQUIRED_EXTREMES
+                movementSpeedIntervals.average()
+            }
 
         return if (avgInterval < FAST_MOVEMENT_THRESHOLD) {
             MAX_REQUIRED_EXTREMES
@@ -293,14 +317,14 @@ class GestureProcessor {
     }
 
     fun clearData() {
-        horizontalBuffer.clear()
-        verticalBuffer.clear()
+        synchronized(horizontalBuffer) { horizontalBuffer.clear() }
+        synchronized(verticalBuffer) { verticalBuffer.clear() }
         horizontalPeaks.clear()
         horizontalTroughs.clear()
         verticalPeaks.clear()
         verticalTroughs.clear()
-        peakIntervals.clear()
-        movementSpeedIntervals.clear()
+        synchronized(peakIntervals) { peakIntervals.clear() }
+        synchronized(movementSpeedIntervals) { movementSpeedIntervals.clear() }
         horizontalIncreasing = null
         verticalIncreasing = null
         lastPeakTime = 0

@@ -98,17 +98,20 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
+                    android:breakStrategy="simple"
                     android:ellipsize="end"
                     android:fontFamily="google-sans-flex"
                     android:fontFeatureSettings="tnum"
                     android:gravity="center"
-                    android:maxLines="2"
+                    android:hyphenationFrequency="none"
+                    android:maxLines="3"
                     android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
                     android:textColor="@color/settingslib_materialColorOnSecondaryContainer"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <Space
+                android:id="@+id/pill_spacer_1"
                 android:layout_width="8dp"
                 android:layout_height="1dp" />
 
@@ -137,17 +140,20 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
+                    android:breakStrategy="simple"
                     android:ellipsize="end"
                     android:fontFamily="google-sans-flex"
                     android:fontFeatureSettings="tnum"
                     android:gravity="center"
-                    android:maxLines="2"
+                    android:hyphenationFrequency="none"
+                    android:maxLines="3"
                     android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
                     android:textColor="@color/settingslib_materialColorOnSecondaryContainer"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <Space
+                android:id="@+id/pill_spacer_2"
                 android:layout_width="8dp"
                 android:layout_height="1dp" />
 
@@ -176,11 +182,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
+                    android:breakStrategy="simple"
                     android:ellipsize="end"
                     android:fontFamily="google-sans-flex"
                     android:fontFeatureSettings="tnum"
                     android:gravity="center"
-                    android:maxLines="2"
+                    android:hyphenationFrequency="none"
+                    android:maxLines="3"
                     android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
                     android:textColor="@color/settingslib_materialColorOnSecondaryContainer"
                     android:textStyle="bold" />
@@ -219,10 +227,12 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:breakStrategy="simple"
                     android:ellipsize="end"
                     android:fontFamily="google-sans-flex"
                     android:fontFeatureSettings="tnum"
-                    android:maxLines="2"
+                    android:hyphenationFrequency="none"
+                    android:maxLines="3"
                     android:textAppearance="@style/TextAppearance.SettingsLib.LabelLarge"
                     android:textColor="@color/settingslib_materialColorOnSecondaryContainer"
                     android:textStyle="bold" />

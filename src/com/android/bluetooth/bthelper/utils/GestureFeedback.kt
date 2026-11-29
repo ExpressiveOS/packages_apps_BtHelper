@@ -18,7 +18,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class GestureFeedback(private val context: Context) {
 
+    private val lock = Any()
     private val soundsLoaded = AtomicBoolean(false)
+    @Volatile private var released = false
 
     private val soundPool =
         SoundPool.Builder()
@@ -55,97 +57,121 @@ class GestureFeedback(private val context: Context) {
     private val VERTICAL_VOLUME = Pair(1.0f, 1.0f)
 
     init {
+        soundPool.setOnLoadCompleteListener { _, _, status ->
+            if (!released && status == 0) {
+                soundsLoaded.set(true)
+            }
+        }
         soundId = soundPool.load(context, R.raw.blip_no, 1)
         confirmYesId = soundPool.load(context, R.raw.confirm_yes, 1)
         confirmNoId = soundPool.load(context, R.raw.confirm_no, 1)
-
-        soundPool.setOnLoadCompleteListener { _, _, _ ->
-            soundsLoaded.set(true)
-
-            soundPool.play(soundId, 0.0f, 0.0f, 1, 0, 1.0f)
-        }
     }
 
     fun playDirectional(isVertical: Boolean, value: Double) {
-        if (!soundsLoaded.get()) {
-            return
-        }
-
-        val now = SystemClock.uptimeMillis()
-
-        if (isVertical) {
-            val isUp = value > 0
-
-            if (now - lastVerticalTime < MIN_TIME_BETWEEN_SOUNDS) {
+        synchronized(lock) {
+            if (released || !soundsLoaded.get()) {
                 return
             }
 
-            if (isUp && now - lastUpTime < MIN_TIME_BETWEEN_DIRECTION) {
+            val now = SystemClock.uptimeMillis()
+
+            if (isVertical) {
+                val isUp = value > 0
+
+                if (now - lastVerticalTime < MIN_TIME_BETWEEN_SOUNDS) {
+                    return
+                }
+
+                if (isUp && now - lastUpTime < MIN_TIME_BETWEEN_DIRECTION) {
+                    return
+                }
+
+                if (!isUp && now - lastDownTime < MIN_TIME_BETWEEN_DIRECTION) {
+                    return
+                }
+
+                if (currentVerticalStreamId > 0) {
+                    soundPool.stop(currentVerticalStreamId)
+                }
+
+                val (leftVol, rightVol) = VERTICAL_VOLUME
+
+                currentVerticalStreamId = soundPool.play(soundId, leftVol, rightVol, 1, 0, 1.0f)
+
+                lastVerticalTime = now
+                if (isUp) {
+                    lastUpTime = now
+                } else {
+                    lastDownTime = now
+                }
                 return
             }
 
-            if (!isUp && now - lastDownTime < MIN_TIME_BETWEEN_DIRECTION) {
+            if (now - lastHorizontalTime < MIN_TIME_BETWEEN_SOUNDS) {
                 return
             }
 
-            if (currentVerticalStreamId > 0) {
-                soundPool.stop(currentVerticalStreamId)
+            val isRight = value > 0
+
+            if (isRight && now - lastRightTime < MIN_TIME_BETWEEN_DIRECTION) {
+                return
             }
 
-            val (leftVol, rightVol) = VERTICAL_VOLUME
+            if (!isRight && now - lastLeftTime < MIN_TIME_BETWEEN_DIRECTION) {
+                return
+            }
 
-            currentVerticalStreamId = soundPool.play(soundId, leftVol, rightVol, 1, 0, 1.0f)
+            if (currentHorizontalStreamId > 0) {
+                soundPool.stop(currentHorizontalStreamId)
+            }
 
-            lastVerticalTime = now
-            if (isUp) {
-                lastUpTime = now
+            val (leftVol, rightVol) = if (isRight) RIGHT_VOLUME else LEFT_VOLUME
+
+            currentHorizontalStreamId = soundPool.play(soundId, leftVol, rightVol, 1, 0, 1.0f)
+
+            lastHorizontalTime = now
+            if (isRight) {
+                lastRightTime = now
             } else {
-                lastDownTime = now
+                lastLeftTime = now
             }
-            return
-        }
-
-        if (now - lastHorizontalTime < MIN_TIME_BETWEEN_SOUNDS) {
-            return
-        }
-
-        val isRight = value > 0
-
-        if (isRight && now - lastRightTime < MIN_TIME_BETWEEN_DIRECTION) {
-            return
-        }
-
-        if (!isRight && now - lastLeftTime < MIN_TIME_BETWEEN_DIRECTION) {
-            return
-        }
-
-        if (currentHorizontalStreamId > 0) {
-            soundPool.stop(currentHorizontalStreamId)
-        }
-
-        val (leftVol, rightVol) = if (isRight) RIGHT_VOLUME else LEFT_VOLUME
-
-        currentHorizontalStreamId = soundPool.play(soundId, leftVol, rightVol, 1, 0, 1.0f)
-
-        lastHorizontalTime = now
-        if (isRight) {
-            lastRightTime = now
-        } else {
-            lastLeftTime = now
         }
     }
 
     fun playConfirmation(isYes: Boolean) {
-        if (currentHorizontalStreamId > 0) {
-            soundPool.stop(currentHorizontalStreamId)
-        }
-        if (currentVerticalStreamId > 0) {
-            soundPool.stop(currentVerticalStreamId)
-        }
+        synchronized(lock) {
+            if (released) {
+                return
+            }
+            if (currentHorizontalStreamId > 0) {
+                soundPool.stop(currentHorizontalStreamId)
+            }
+            if (currentVerticalStreamId > 0) {
+                soundPool.stop(currentVerticalStreamId)
+            }
 
-        val soundId = if (isYes) confirmYesId else confirmNoId
-        if (soundId != 0 && soundsLoaded.get()) {
-            val streamId = soundPool.play(soundId, 1.0f, 1.0f, 1, 0, 1.0f)
+            val targetSoundId = if (isYes) confirmYesId else confirmNoId
+            if (targetSoundId != 0 && soundsLoaded.get()) {
+                soundPool.play(targetSoundId, 1.0f, 1.0f, 1, 0, 1.0f)
+            }
+        }
+    }
+
+    fun release() {
+        synchronized(lock) {
+            if (released) return
+            released = true
+            soundsLoaded.set(false)
+            if (currentHorizontalStreamId > 0) {
+                soundPool.stop(currentHorizontalStreamId)
+                currentHorizontalStreamId = 0
+            }
+            if (currentVerticalStreamId > 0) {
+                soundPool.stop(currentVerticalStreamId)
+                currentVerticalStreamId = 0
+            }
+            soundPool.setOnLoadCompleteListener(null)
+            soundPool.release()
         }
     }
 

@@ -14,11 +14,13 @@ package com.android.bluetooth.bthelper.pods
 
 import android.Manifest
 import android.app.Service
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothAdapter.OnMetadataChangedListener
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -28,7 +30,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.hardware.input.InputManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
@@ -138,20 +140,23 @@ class PodsService :
         var conversationalAwarenessVolume: Int = 43,
         var useAlternatePackets: Boolean = false,
         var leftSinglePressAction: StemAction =
-            StemAction.defaultActions[StemPressType.SINGLE_PRESS]!!,
+            StemAction.defaultActions[StemPressType.SINGLE_PRESS] ?: StemAction.PLAY_PAUSE,
         var rightSinglePressAction: StemAction =
-            StemAction.defaultActions[StemPressType.SINGLE_PRESS]!!,
+            StemAction.defaultActions[StemPressType.SINGLE_PRESS] ?: StemAction.PLAY_PAUSE,
         var leftDoublePressAction: StemAction =
-            StemAction.defaultActions[StemPressType.DOUBLE_PRESS]!!,
+            StemAction.defaultActions[StemPressType.DOUBLE_PRESS] ?: StemAction.NEXT_TRACK,
         var rightDoublePressAction: StemAction =
-            StemAction.defaultActions[StemPressType.DOUBLE_PRESS]!!,
+            StemAction.defaultActions[StemPressType.DOUBLE_PRESS] ?: StemAction.NEXT_TRACK,
         var leftTriplePressAction: StemAction =
-            StemAction.defaultActions[StemPressType.TRIPLE_PRESS]!!,
+            StemAction.defaultActions[StemPressType.TRIPLE_PRESS] ?: StemAction.PREVIOUS_TRACK,
         var rightTriplePressAction: StemAction =
-            StemAction.defaultActions[StemPressType.TRIPLE_PRESS]!!,
-        var leftLongPressAction: StemAction = StemAction.defaultActions[StemPressType.LONG_PRESS]!!,
+            StemAction.defaultActions[StemPressType.TRIPLE_PRESS] ?: StemAction.PREVIOUS_TRACK,
+        var leftLongPressAction: StemAction =
+            StemAction.defaultActions[StemPressType.LONG_PRESS]
+                ?: StemAction.CYCLE_NOISE_CONTROL_MODES,
         var rightLongPressAction: StemAction =
-            StemAction.defaultActions[StemPressType.LONG_PRESS]!!,
+            StemAction.defaultActions[StemPressType.LONG_PRESS]
+                ?: StemAction.CYCLE_NOISE_CONTROL_MODES,
         var cameraAction: StemPressType? = null,
     )
 
@@ -166,15 +171,17 @@ class PodsService :
     @Volatile private var isMetaDataSet = false
     @Volatile private var isSliceSet = false
     @Volatile private var isModelDataSet = false
+    @Volatile private var lastBroadcastBattery: Int = BluetoothDevice.BATTERY_LEVEL_UNKNOWN
 
     private var bluetoothAdapter: BluetoothAdapter? = null
     private var sharedPreferences: SharedPreferences? = null
 
-    private var inputManager: InputManager? = null
+    private var audioManager: AudioManager? = null
 
     private var telecomManager: TelecomManager? = null
     private var gestureDetector: GestureDetector? = null
     private var telephonyManager: TelephonyManager? = null
+    @Suppress("DEPRECATION")
     private var phoneStateListener: PhoneStateListener =
         object : PhoneStateListener() {
             override fun onCallStateChanged(state: Int, phoneNumber: String?) {
@@ -215,6 +222,65 @@ class PodsService :
             }
         }
 
+    private val btRuntimeFilter =
+        IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_NAME_CHANGED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothA2dp.ACTION_ACTIVE_DEVICE_CHANGED)
+        }
+
+    private val btRuntimeReceiver: BroadcastReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent == null) return
+                when (intent.action) {
+                    BluetoothDevice.ACTION_NAME_CHANGED -> {
+                        val device =
+                            intent.getParcelableExtra(
+                                BluetoothDevice.EXTRA_DEVICE,
+                                BluetoothDevice::class.java,
+                            ) ?: return
+                        if (
+                            currentDevice != null &&
+                                currentDevice == device &&
+                                BluetoothConnectionManager.isConnected
+                        ) {
+                            val name = intent.getStringExtra(BluetoothDevice.EXTRA_NAME)
+                            setName(device, name)
+                        }
+                    }
+                    BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                        val state =
+                            intent.getIntExtra(
+                                BluetoothAdapter.EXTRA_STATE,
+                                BluetoothAdapter.ERROR,
+                            )
+                        if (
+                            state == BluetoothAdapter.STATE_OFF ||
+                                state == BluetoothAdapter.STATE_TURNING_OFF
+                        ) {
+                            BluetoothConnectionManager.isConnected = false
+                            stopSelf()
+                        }
+                    }
+                    BluetoothA2dp.ACTION_ACTIVE_DEVICE_CHANGED -> {
+                        val device =
+                            intent.getParcelableExtra(
+                                BluetoothDevice.EXTRA_DEVICE,
+                                BluetoothDevice::class.java,
+                            )
+                        if (
+                            currentDevice != null &&
+                                currentDevice == device &&
+                                BluetoothConnectionManager.isConnected
+                        ) {
+                            manuallyCheckForAudioSource()
+                        }
+                    }
+                }
+            }
+        }
+
     override fun onDeviceStatusChanged(
         currstatus: BLEManager.AirPodsStatus,
         prevStatus: BLEManager.AirPodsStatus?,
@@ -225,15 +291,6 @@ class PodsService :
         val bleManager = bleManager ?: return
         setRecentBatteryDirect(bleManager.getMostRecentStatus())
         updatePodsStatus(currstatus, currentDevice)
-
-        // if (
-        //     batteryNotif.getBattery()[0].status == BatteryStatus.CHARGING &&
-        //         batteryNotif.getBattery()[1].status == BatteryStatus.CHARGING
-        // ) {
-        //     disconnectAudio()
-        // } else {
-        //     connectAudio()
-        // }
     }
 
     override fun onBroadcastFromNewAddress(status: BLEManager.AirPodsStatus) {}
@@ -245,16 +302,14 @@ class PodsService :
             if (status != null) {
                 updatePodsStatus(status, currentDevice)
             }
-        } else {}
+        }
     }
 
     override fun onEarStateChanged(
         status: BLEManager.AirPodsStatus,
         leftInEar: Boolean,
         rightInEar: Boolean,
-    ) {
-        // processEarDetectionChange(earDetectNotif.createEarDetectionData(leftInEar, rightInEar))
-    }
+    ) {}
 
     override fun onBatteryChanged(status: BLEManager.AirPodsStatus) {
         val bleManager = bleManager ?: return
@@ -273,11 +328,11 @@ class PodsService :
 
         batteryNotif.setBatteryDirect(
             leftLevel = leftLevel,
-            leftCharging = leftCharging == true,
+            leftCharging = leftCharging,
             rightLevel = rightLevel,
-            rightCharging = rightCharging == true,
+            rightCharging = rightCharging,
             caseLevel = caseLevel,
-            caseCharging = caseCharging == true,
+            caseCharging = caseCharging,
         )
     }
 
@@ -296,7 +351,7 @@ class PodsService :
     }
 
     suspend fun handleIncomingCall(state: Int) {
-        val bleManager = bleManager ?: return
+        bleManager ?: return
         when (state) {
             TelephonyManager.CALL_STATE_RINGING -> {
                 if (config?.headGestures == true) {
@@ -367,10 +422,12 @@ class PodsService :
         batteryNotif.setBattery(batteryInfo)
         updatePodsStatus(null, currentDevice)
 
+        val batteries = batteryNotif.getBattery()
         if (
-            (batteryNotif.getBattery()[0].status == BatteryStatus.CHARGING &&
-                batteryNotif.getBattery()[1].status == BatteryStatus.CHARGING) ||
-                (isHeadset && batteryNotif.getBattery()[3].status == BatteryStatus.CHARGING)
+            (batteries.size >= 2 &&
+                batteries[0].status == BatteryStatus.CHARGING &&
+                batteries[1].status == BatteryStatus.CHARGING) ||
+                (isHeadset && batteries.size >= 4 && batteries[3].status == BatteryStatus.CHARGING)
         ) {
             disconnectAudio()
         } else {
@@ -410,8 +467,6 @@ class PodsService :
     }
 
     override fun onOwnershipToFalseRequest(sender: String, reasonReverseTapped: Boolean) {
-        val senderName =
-            AACPManager.connectedDevices.find { it.mac == sender }?.type ?: "Other device"
         AACPManager.sendControlCommand(
             AACPManager.ControlCommandIdentifiers.OWNS_CONNECTION.value,
             byteArrayOf(0x00),
@@ -424,10 +479,7 @@ class PodsService :
         MediaController.sendPause(true)
     }
 
-    override fun onShowNearbyUI(sender: String) {
-        val senderName =
-            AACPManager.connectedDevices.find { it.mac == sender }?.type ?: "Other device"
-    }
+    override fun onShowNearbyUI(sender: String) {}
 
     override fun onHeadTrackingReceived(headTracking: ByteArray) {
         if (isHeadTrackingActive) {
@@ -437,16 +489,22 @@ class PodsService :
     }
 
     override fun onProximityKeysReceived(proximityKeys: ByteArray) {
-        val keys = AACPManager.parseProximityKeysResponse(proximityKeys) ?: return
+        val keys = AACPManager.parseProximityKeysResponse(proximityKeys)
+        if (keys.isEmpty()) return
         val keyStorageManager = this.keyStorageManager ?: return
         sharedPreferences?.edit {
             for (key in keys) {
-                val (iv, encryptedValue) = keyStorageManager.encrypt(key.value)
-                putString("${key.key.name}_encrypted", Base64.encode(encryptedValue))
-                putString("${key.key.name}_iv", Base64.encode(iv))
+                try {
+                    val (iv, encryptedValue) = keyStorageManager.encrypt(key.value)
+                    putString("${key.key.name}_encrypted", Base64.encode(encryptedValue))
+                    putString("${key.key.name}_iv", Base64.encode(iv))
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to encrypt proximity key ${key.key.name}", e)
+                }
             }
             apply()
         }
+        bleManager?.invalidateKeyCache()
     }
 
     override fun onStemPressReceived(stemPress: ByteArray) {
@@ -454,7 +512,7 @@ class PodsService :
 
         val action = getActionFor(bud, stemPressType)
 
-        if (cameraActive && stemPressType != null && config?.cameraAction != stemPressType) {
+        if (cameraActive && config?.cameraAction != stemPressType) {
             executeStemAction(StemAction.CAMERA_SHUTTER)
             return
         }
@@ -475,6 +533,7 @@ class PodsService :
     }
 
     override fun onConnectedDevicesReceived(connectedDevices: List<AACPManager.ConnectedDevice>) {
+        if (localMac.isEmpty()) return
         val newDevices =
             connectedDevices.filter { newDevice ->
                 val notInOld =
@@ -528,17 +587,24 @@ class PodsService :
                     Intent(Intent.ACTION_VOICE_COMMAND).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                startActivity(intent)
+                try {
+                    startActivity(intent)
+                } catch (e: ActivityNotFoundException) {
+                    Log.w(TAG, "No voice assistant activity available", e)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to launch digital assistant", e)
+                }
             }
             StemAction.CYCLE_NOISE_CONTROL_MODES -> {
-                sendBroadcast(Intent(Constants.ACTION_SET_ANC_MODE))
+                sendBroadcast(Intent(Constants.ACTION_SET_ANC_MODE).setPackage(packageName))
             }
         }
     }
 
     private fun triggerVirtualKeypress(keyCode: Int) {
+        val am = audioManager ?: return
         val now: Long = SystemClock.uptimeMillis()
-        val downEvent: KeyEvent =
+        val downEvent =
             KeyEvent(
                 now,
                 now,
@@ -551,17 +617,19 @@ class PodsService :
                 KeyEvent.FLAG_FROM_SYSTEM,
                 InputDevice.SOURCE_KEYBOARD,
             )
-        val upEvent: KeyEvent = KeyEvent.changeAction(downEvent, KeyEvent.ACTION_UP)
+        val upEvent = KeyEvent.changeAction(downEvent, KeyEvent.ACTION_UP)
 
-        inputManager?.let {
-            it.injectInputEvent(downEvent, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC)
-            it.injectInputEvent(upEvent, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC)
+        try {
+            am.dispatchMediaKeyEvent(downEvent)
+            am.dispatchMediaKeyEvent(upEvent)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to dispatch key event $keyCode", e)
         }
     }
 
     @Synchronized
     private fun processEarDetectionChange(earDetection: ByteArray) {
-        var inEar = false
+        if (earDetection.size < 8 || earDetectNotif.status.size < 2) return
         var inEarData =
             listOf(
                 earDetectNotif.status[0] == 0x00.toByte(),
@@ -572,7 +640,7 @@ class PodsService :
         if (config?.earDetectionEnabled != true) return
 
         val data = earDetection.copyOfRange(earDetection.size - 2, earDetection.size)
-        inEar = data[0] == 0x00.toByte() && data[1] == 0x00.toByte()
+        val inEar = data[0] == 0x00.toByte() && data[1] == 0x00.toByte()
 
         val newInEarData = listOf(data[0] == 0x00.toByte(), data[1] == 0x00.toByte())
 
@@ -580,7 +648,7 @@ class PodsService :
             connectAudio()
             justEnabledA2dp = true
             registerA2dpConnectionReceiver()
-            if (MediaController.getMusicActive() == true) {
+            if (MediaController.getMusicActive()) {
                 MediaController.userPlayedTheMedia = true
             }
         } else if (newInEarData == listOf(false, false)) {
@@ -600,7 +668,7 @@ class PodsService :
 
         if (newInEarData.sorted() != inEarData.sorted()) {
             inEarData = newInEarData
-            if (inEar == true) {
+            if (inEar) {
                 if (!justEnabledA2dp) {
                     justEnabledA2dp = false
                     MediaController.sendPlay()
@@ -627,9 +695,24 @@ class PodsService :
 
     @Synchronized
     fun processHeadTrackingData(data: ByteArray) {
+        if (data.size < 55) return
         val horizontal = ByteBuffer.wrap(data, 51, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
         val vertical = ByteBuffer.wrap(data, 53, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt()
         gestureDetector?.processHeadOrientation(horizontal, vertical)
+    }
+
+    private fun parseStemAction(value: String?, fallback: StemAction): StemAction {
+        if (value.isNullOrEmpty()) return fallback
+        return StemAction.fromString(value) ?: fallback
+    }
+
+    private fun parseStemPressType(value: String?, fallback: StemPressType?): StemPressType? {
+        if (value.isNullOrEmpty()) return fallback
+        return try {
+            StemPressType.valueOf(value)
+        } catch (_: IllegalArgumentException) {
+            fallback
+        }
     }
 
     private fun initializeConfig() {
@@ -659,68 +742,77 @@ class PodsService :
                         false,
                     ),
                 leftSinglePressAction =
-                    StemAction.fromString(
+                    parseStemAction(
                         sharedPreferences.getString(
                             Constants.KEY_LEFT_SINGLE_PRESS_ACTION,
                             StemAction.PLAY_PAUSE.name,
-                        ) ?: StemAction.PLAY_PAUSE.name
-                    )!!,
+                        ),
+                        StemAction.PLAY_PAUSE,
+                    ),
                 rightSinglePressAction =
-                    StemAction.fromString(
+                    parseStemAction(
                         sharedPreferences.getString(
                             Constants.KEY_RIGHT_SINGLE_PRESS_ACTION,
                             StemAction.PLAY_PAUSE.name,
-                        ) ?: StemAction.PLAY_PAUSE.name
-                    )!!,
+                        ),
+                        StemAction.PLAY_PAUSE,
+                    ),
                 leftDoublePressAction =
-                    StemAction.fromString(
+                    parseStemAction(
                         sharedPreferences.getString(
                             Constants.KEY_LEFT_DOUBLE_PRESS_ACTION,
                             StemAction.PREVIOUS_TRACK.name,
-                        ) ?: StemAction.PREVIOUS_TRACK.name
-                    )!!,
+                        ),
+                        StemAction.PREVIOUS_TRACK,
+                    ),
                 rightDoublePressAction =
-                    StemAction.fromString(
+                    parseStemAction(
                         sharedPreferences.getString(
                             Constants.KEY_RIGHT_DOUBLE_PRESS_ACTION,
                             StemAction.NEXT_TRACK.name,
-                        ) ?: StemAction.NEXT_TRACK.name
-                    )!!,
+                        ),
+                        StemAction.NEXT_TRACK,
+                    ),
                 leftTriplePressAction =
-                    StemAction.fromString(
+                    parseStemAction(
                         sharedPreferences.getString(
                             Constants.KEY_LEFT_TRIPLE_PRESS_ACTION,
                             StemAction.PREVIOUS_TRACK.name,
-                        ) ?: StemAction.PREVIOUS_TRACK.name
-                    )!!,
+                        ),
+                        StemAction.PREVIOUS_TRACK,
+                    ),
                 rightTriplePressAction =
-                    StemAction.fromString(
+                    parseStemAction(
                         sharedPreferences.getString(
                             Constants.KEY_RIGHT_TRIPLE_PRESS_ACTION,
                             StemAction.NEXT_TRACK.name,
-                        ) ?: StemAction.NEXT_TRACK.name
-                    )!!,
+                        ),
+                        StemAction.NEXT_TRACK,
+                    ),
                 leftLongPressAction =
-                    StemAction.fromString(
+                    parseStemAction(
                         sharedPreferences.getString(
                             Constants.KEY_LEFT_LONG_PRESS_ACTION,
                             StemAction.CYCLE_NOISE_CONTROL_MODES.name,
-                        ) ?: StemAction.CYCLE_NOISE_CONTROL_MODES.name
-                    )!!,
+                        ),
+                        StemAction.CYCLE_NOISE_CONTROL_MODES,
+                    ),
                 rightLongPressAction =
-                    StemAction.fromString(
+                    parseStemAction(
                         sharedPreferences.getString(
                             Constants.KEY_RIGHT_LONG_PRESS_ACTION,
                             StemAction.DIGITAL_ASSISTANT.name,
-                        ) ?: StemAction.DIGITAL_ASSISTANT.name
-                    )!!,
+                        ),
+                        StemAction.DIGITAL_ASSISTANT,
+                    ),
                 cameraAction =
-                    StemPressType.valueOf(
+                    parseStemPressType(
                         sharedPreferences.getString(
                             Constants.KEY_CAMERA_ACTION,
                             StemPressType.SINGLE_PRESS.name,
-                        ) ?: StemPressType.SINGLE_PRESS.name
-                    )!!,
+                        ),
+                        StemPressType.SINGLE_PRESS,
+                    ),
             )
     }
 
@@ -754,74 +846,74 @@ class PodsService :
                 config.useAlternatePackets = preferences.getBoolean(key, false)
             Constants.KEY_LEFT_SINGLE_PRESS_ACTION -> {
                 config.leftSinglePressAction =
-                    StemAction.fromString(
-                        preferences.getString(key, StemAction.PLAY_PAUSE.name)
-                            ?: StemAction.PLAY_PAUSE.name
-                    )!!
+                    parseStemAction(
+                        preferences.getString(key, StemAction.PLAY_PAUSE.name),
+                        StemAction.PLAY_PAUSE,
+                    )
                 setupStemActions()
             }
             Constants.KEY_RIGHT_SINGLE_PRESS_ACTION -> {
                 config.rightSinglePressAction =
-                    StemAction.fromString(
-                        preferences.getString(key, StemAction.PLAY_PAUSE.name)
-                            ?: StemAction.PLAY_PAUSE.name
-                    )!!
+                    parseStemAction(
+                        preferences.getString(key, StemAction.PLAY_PAUSE.name),
+                        StemAction.PLAY_PAUSE,
+                    )
                 setupStemActions()
             }
             Constants.KEY_LEFT_DOUBLE_PRESS_ACTION -> {
                 config.leftDoublePressAction =
-                    StemAction.fromString(
-                        preferences.getString(key, StemAction.PREVIOUS_TRACK.name)
-                            ?: StemAction.PREVIOUS_TRACK.name
-                    )!!
+                    parseStemAction(
+                        preferences.getString(key, StemAction.PREVIOUS_TRACK.name),
+                        StemAction.PREVIOUS_TRACK,
+                    )
                 setupStemActions()
             }
             Constants.KEY_RIGHT_DOUBLE_PRESS_ACTION -> {
                 config.rightDoublePressAction =
-                    StemAction.fromString(
-                        preferences.getString(key, StemAction.NEXT_TRACK.name)
-                            ?: StemAction.NEXT_TRACK.name
-                    )!!
+                    parseStemAction(
+                        preferences.getString(key, StemAction.NEXT_TRACK.name),
+                        StemAction.NEXT_TRACK,
+                    )
                 setupStemActions()
             }
             Constants.KEY_LEFT_TRIPLE_PRESS_ACTION -> {
                 config.leftTriplePressAction =
-                    StemAction.fromString(
-                        preferences.getString(key, StemAction.PREVIOUS_TRACK.name)
-                            ?: StemAction.PREVIOUS_TRACK.name
-                    )!!
+                    parseStemAction(
+                        preferences.getString(key, StemAction.PREVIOUS_TRACK.name),
+                        StemAction.PREVIOUS_TRACK,
+                    )
                 setupStemActions()
             }
             Constants.KEY_RIGHT_TRIPLE_PRESS_ACTION -> {
                 config.rightTriplePressAction =
-                    StemAction.fromString(
-                        preferences.getString(key, StemAction.NEXT_TRACK.name)
-                            ?: StemAction.NEXT_TRACK.name
-                    )!!
+                    parseStemAction(
+                        preferences.getString(key, StemAction.NEXT_TRACK.name),
+                        StemAction.NEXT_TRACK,
+                    )
                 setupStemActions()
             }
             Constants.KEY_LEFT_LONG_PRESS_ACTION -> {
                 config.leftLongPressAction =
-                    StemAction.fromString(
-                        preferences.getString(key, StemAction.CYCLE_NOISE_CONTROL_MODES.name)
-                            ?: StemAction.CYCLE_NOISE_CONTROL_MODES.name
-                    )!!
+                    parseStemAction(
+                        preferences.getString(key, StemAction.CYCLE_NOISE_CONTROL_MODES.name),
+                        StemAction.CYCLE_NOISE_CONTROL_MODES,
+                    )
                 setupStemActions()
             }
             Constants.KEY_RIGHT_LONG_PRESS_ACTION -> {
                 config.rightLongPressAction =
-                    StemAction.fromString(
-                        preferences.getString(key, StemAction.DIGITAL_ASSISTANT.name)
-                            ?: StemAction.DIGITAL_ASSISTANT.name
-                    )!!
+                    parseStemAction(
+                        preferences.getString(key, StemAction.DIGITAL_ASSISTANT.name),
+                        StemAction.DIGITAL_ASSISTANT,
+                    )
                 setupStemActions()
             }
             Constants.KEY_CAMERA_ACTION -> {
                 config.cameraAction =
-                    StemPressType.valueOf(
-                        preferences.getString(key, StemPressType.SINGLE_PRESS.name)
-                            ?: StemPressType.SINGLE_PRESS.name
-                    )!!
+                    parseStemPressType(
+                        preferences.getString(key, StemPressType.SINGLE_PRESS.name),
+                        StemPressType.SINGLE_PRESS,
+                    )
             }
             Constants.KEY_LOW_LATENCY_AUDIO -> {
                 if (isLowLatencySupported()) {
@@ -848,7 +940,7 @@ class PodsService :
                 }
                 val currentMode = ancNotif.status
                 val allowOffModeValue =
-                    AACPManager.controlCommandStatusList?.find {
+                    AACPManager.controlCommandStatusList.find {
                         it.identifier == AACPManager.ControlCommandIdentifiers.ALLOW_OFF_OPTION
                     }
                 val allowOffMode =
@@ -880,36 +972,49 @@ class PodsService :
             }
         }
 
+    @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
+
+        bluetoothAdapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
         localMac =
-            Settings.Secure.getString(this.contentResolver, Settings.Secure.BLUETOOTH_ADDRESS)
+            try {
+                Settings.Secure.getString(this.contentResolver, Settings.Secure.BLUETOOTH_ADDRESS)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Unable to read BLUETOOTH_ADDRESS from Settings.Secure", e)
+                null
+            } ?: try {
+                bluetoothAdapter?.address
+            } catch (_: SecurityException) {
+                null
+            } ?: ""
 
         sharedPreferences = getSharedPreferences()
         initializeConfig()
         sharedPreferences?.registerOnSharedPreferenceChangeListener(this@PodsService)
 
-        keyStorageManager = KeyStorageManager()
+        val ksm = KeyStorageManager()
+        keyStorageManager = ksm
         uuidReceiver = UuidReceiver(this)
         a2dpReceiver = A2dpReceiver(this)
 
         MediaController.onCreate(this)
 
-        inputManager = getSystemService(Context.INPUT_SERVICE) as InputManager
-        gestureDetector = GestureDetector(this) { stopHeadTracking() }
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        gestureDetector = GestureDetector(this, serviceScope) { stopHeadTracking() }
 
-        telecomManager = getSystemService(TELECOM_SERVICE) as TelecomManager
-        telephonyManager = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
+        telecomManager = getSystemService(TELECOM_SERVICE) as? TelecomManager
+        telephonyManager = getSystemService(TELEPHONY_SERVICE) as? TelephonyManager
         telephonyManager?.listen(phoneStateListener, PhoneStateListener.LISTEN_CALL_STATE)
-
-        bluetoothAdapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
         AACPManager.setPacketCallback(this)
 
         bluetoothSocketManager =
             BluetoothSocketManager(
                 serviceScope,
+                bluetoothAdapter,
                 { device -> startAttManager(device) },
                 { startHeadTracking() },
                 { stopHeadTracking() },
@@ -922,8 +1027,9 @@ class PodsService :
 
         registerReceiver(ancModeReceiver, ancModeFilter, RECEIVER_NOT_EXPORTED)
         registerReceiver(shutdownReceiver, shutdownFilter, RECEIVER_NOT_EXPORTED)
+        registerReceiver(btRuntimeReceiver, btRuntimeFilter, RECEIVER_EXPORTED)
 
-        bleManager = BLEManager(this, keyStorageManager!!)
+        bleManager = BLEManager(this, ksm)
         bleManager?.setAirPodsStatusListener(this)
 
         cameraStateMonitor = CameraStateMonitor(this)
@@ -932,7 +1038,8 @@ class PodsService :
     }
 
     fun startAttManager(device: BluetoothDevice) {
-        attManager = ATTManager(serviceScope)
+        attManager?.disconnect()
+        attManager = ATTManager(serviceScope, bluetoothAdapter)
         attManager?.connectToSocket(device)
     }
 
@@ -942,52 +1049,63 @@ class PodsService :
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
         val device: BluetoothDevice? =
             intent?.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                ?: return START_STICKY
 
-        if (currentDevice == null && intent?.action == Constants.ACTION_CONNECTED) {
+        if (device == null) {
+            if (currentDevice == null) {
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+
+        if (action == Constants.ACTION_DISCONNECTED) {
+            if (currentDevice == null || currentDevice == device) {
+                BluetoothConnectionManager.isConnected = false
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+
+        if (currentDevice == null && action == Constants.ACTION_CONNECTED) {
             currentDevice = device
+            lastBroadcastBattery = BluetoothDevice.BATTERY_LEVEL_UNKNOWN
             updatePodsStatus(null, device)
-            bluetoothAdapter?.addOnMetadataChangedListener(device!!, mainExecutor, this)
+            bluetoothAdapter?.addOnMetadataChangedListener(device, mainExecutor, this)
             serviceScope.launch { bluetoothSocketManager?.connectToSocket(device) }
             connect()
             serviceScope.launch { bleManager?.startScanning() }
-            return START_STICKY
+            return START_NOT_STICKY
         }
 
         if (
             currentDevice != null &&
-                currentDevice?.equals(device) == true &&
-                intent?.action == Constants.ACTION_NAME_CHANGED &&
+                currentDevice == device &&
+                action == Constants.ACTION_NAME_CHANGED &&
                 BluetoothConnectionManager.isConnected
         ) {
-            val name: String? = intent.getStringExtra(BluetoothDevice.EXTRA_NAME)
+            val name: String? = intent?.getStringExtra(BluetoothDevice.EXTRA_NAME)
             setName(device, name)
-            return START_STICKY
-        }
-
-        if (
-            currentDevice != null &&
-                currentDevice?.equals(device) == true &&
-                intent?.action == Constants.ACTION_DISCONNECTED
-        ) {
-            BluetoothConnectionManager.isConnected = false
-            stopSelf()
-            return START_STICKY
+            return START_NOT_STICKY
         }
 
         if (currentDevice != null && BluetoothConnectionManager.isConnected) {
             manuallyCheckForAudioSource()
-            return START_STICKY
+            return START_NOT_STICKY
         }
 
-        return START_STICKY
+        if (currentDevice == null) {
+            stopSelf()
+        }
+
+        return START_NOT_STICKY
     }
 
     @Synchronized
     fun manuallyCheckForAudioSource() {
-        val shouldResume = MediaController.getMusicActive() ?: false
+        if (earDetectNotif.status.size < 2) return
+        val shouldResume = MediaController.getMusicActive()
         if (earDetectNotif.status[0] != 0.toByte() && earDetectNotif.status[1] != 0.toByte()) {
             disconnectAudio(shouldResume = shouldResume)
         }
@@ -1107,7 +1225,7 @@ class PodsService :
         val device = currentDevice ?: return
         val bluetoothAdapter = bluetoothAdapter ?: return
 
-        bluetoothAdapter?.getProfileProxy(
+        bluetoothAdapter.getProfileProxy(
             this,
             object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -1119,7 +1237,7 @@ class PodsService :
                             ) {
                                 return
                             }
-                            device?.disconnect()
+                            device.disconnect()
                             if (shouldResume) {
                                 handler.postDelayed({ MediaController.sendPlay() }, 150)
                             }
@@ -1138,13 +1256,13 @@ class PodsService :
             BluetoothProfile.A2DP,
         )
 
-        bluetoothAdapter?.getProfileProxy(
+        bluetoothAdapter.getProfileProxy(
             this,
             object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                     if (profile == BluetoothProfile.HEADSET) {
                         try {
-                            device?.disconnect()
+                            device.disconnect()
                         } catch (e: Exception) {
                             Log.e(TAG, "Error disconnecting HEADSET", e)
                         } finally {
@@ -1166,13 +1284,13 @@ class PodsService :
         val device = currentDevice ?: return
         val bluetoothAdapter = bluetoothAdapter ?: return
 
-        bluetoothAdapter?.getProfileProxy(
+        bluetoothAdapter.getProfileProxy(
             this,
             object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                     if (profile == BluetoothProfile.A2DP) {
                         try {
-                            device?.connect()
+                            device.connect()
                         } catch (e: Exception) {
                             Log.e(TAG, "Error connecting A2DP", e)
                         } finally {
@@ -1189,13 +1307,13 @@ class PodsService :
             BluetoothProfile.A2DP,
         )
 
-        bluetoothAdapter?.getProfileProxy(
+        bluetoothAdapter.getProfileProxy(
             this,
             object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                     if (profile == BluetoothProfile.HEADSET) {
                         try {
-                            device?.connect()
+                            device.connect()
                         } catch (e: Exception) {
                             Log.e(TAG, "Error connecting HEADSET", e)
                         } finally {
@@ -1225,15 +1343,30 @@ class PodsService :
         AACPManager.sendRename(name)
     }
 
+    @Suppress("DEPRECATION")
     override fun onDestroy() {
+        isRunning = false
+        lastBroadcastBattery = BluetoothDevice.BATTERY_LEVEL_UNKNOWN
+        handler.removeCallbacksAndMessages(null)
+
         sharedPreferences?.unregisterOnSharedPreferenceChangeListener(this)
 
         cameraStateMonitor?.unregisterListener(this)
         cameraStateMonitor?.onDestroy()
         cameraStateMonitor = null
 
-        unregisterReceiver(shutdownReceiver)
-        unregisterReceiver(ancModeReceiver)
+        try {
+            unregisterReceiver(shutdownReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
+        try {
+            unregisterReceiver(ancModeReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
+        try {
+            unregisterReceiver(btRuntimeReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
 
         bleManager?.stopScanning()
 
@@ -1241,8 +1374,8 @@ class PodsService :
 
         stopAttManager()
         bluetoothSocketManager?.disconnect()
-        gestureDetector?.stopDetection()
-        inputManager = null
+        gestureDetector?.release()
+        audioManager = null
         disconnect()
 
         config = null
@@ -1401,7 +1534,15 @@ class PodsService :
                 putExtra(Constants.EXTRA_METADATA_KEY, key)
                 setPackage(Constants.PACKAGE_BTHELPER_ADAPTER)
             }
-        sendBroadcastAsUser(sliceIntent, UserHandle.ALL)
+        try {
+            sendBroadcastAsUser(
+                sliceIntent,
+                UserHandle.ALL,
+                Manifest.permission.BLUETOOTH_PRIVILEGED,
+            )
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Failed to send slice setup intent", e)
+        }
     }
 
     private fun setRegularPodsMetadata(
@@ -1503,8 +1644,7 @@ class PodsService :
     }
 
     private fun setSinglePodsIconMetadata(device: BluetoothDevice, drawable: Int): Boolean {
-        var ret = device.setMetadataUri(BluetoothDevice.METADATA_MAIN_ICON, getIconUri(drawable))
-        return ret
+        return device.setMetadataUri(BluetoothDevice.METADATA_MAIN_ICON, getIconUri(drawable))
     }
 
     override fun onMetadataChanged(device: BluetoothDevice, key: Int, value: ByteArray?) {
@@ -1534,7 +1674,7 @@ class PodsService :
         }
 
         if (single == false) {
-            val regularPods: RegularPods? = airpods as RegularPods?
+            val regularPods: RegularPods? = airpods as? RegularPods
             if (!isMetaDataSet && regularPods != null) {
                 val metadata =
                     RegularPodsMetadata(
@@ -1615,7 +1755,7 @@ class PodsService :
                 )
             )
         } else {
-            val singlePods: SinglePods? = airpods as SinglePods?
+            val singlePods: SinglePods? = airpods as? SinglePods
             if (!isMetaDataSet && singlePods != null) {
                 val metadata =
                     SinglePodsMetadata(
@@ -1648,7 +1788,7 @@ class PodsService :
                     iconRes = singlePods?.drawable ?: R.drawable.ic_headphones,
                     isSingleDevice = true,
                     headsetBattery = batteryUnified ?: BluetoothDevice.BATTERY_LEVEL_UNKNOWN,
-                    headsetCharging = chargingMain == true,
+                    headsetCharging = chargingMain,
                 )
             )
         }
@@ -1670,6 +1810,9 @@ class PodsService :
     // Send broadcasts to Android Settings Intelligence, Bluetooth app, System Settings
     // to reflect current device status changes
     private fun broadcastHfIndicatorEventIntent(batteryUnified: Int, device: BluetoothDevice) {
+        if (batteryUnified == lastBroadcastBattery) return
+        lastBroadcastBattery = batteryUnified
+
         // Update battery status for this device
         val intent: Intent =
             Intent(ACTION_HF_INDICATORS_VALUE_CHANGED).apply {
@@ -1677,7 +1820,11 @@ class PodsService :
                 putExtra(EXTRA_HF_INDICATORS_IND_VALUE, batteryUnified)
                 putExtra(BluetoothDevice.EXTRA_DEVICE, device)
             }
-        sendBroadcastAsUser(intent, UserHandle.ALL, Manifest.permission.BLUETOOTH_CONNECT)
+        try {
+            sendBroadcastAsUser(intent, UserHandle.ALL, Manifest.permission.BLUETOOTH_CONNECT)
+        } catch (e: SecurityException) {
+            Log.d(TAG, "Skipping protected HF indicator broadcast: ${e.message}")
+        }
 
         // Broadcast battery level changes
         val batteryIntent: Intent =
@@ -1685,18 +1832,33 @@ class PodsService :
                 putExtra(BluetoothDevice.EXTRA_DEVICE, device)
                 putExtra(EXTRA_BATTERY_LEVEL, batteryUnified)
             }
-        sendBroadcastAsUser(batteryIntent, UserHandle.ALL, Manifest.permission.BLUETOOTH_CONNECT)
+        try {
+            sendBroadcastAsUser(
+                batteryIntent,
+                UserHandle.ALL,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            )
+        } catch (e: SecurityException) {
+            Log.d(TAG, "Skipping protected battery level broadcast: ${e.message}")
+        }
 
-        // Update Android Settings Intelligence's battery widget
+        // Update Android Settings Intelligence battery widget
         val statusIntent: Intent =
             Intent(ACTION_ASI_UPDATE_BLUETOOTH_DATA).apply {
                 setPackage(PACKAGE_ASI)
                 putExtra(ACTION_BATTERY_LEVEL_CHANGED, intent)
             }
-        sendBroadcastAsUser(statusIntent, UserHandle.ALL)
+        try {
+            sendBroadcastAsUser(statusIntent, UserHandle.ALL)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Failed to send ASI battery update broadcast", e)
+        }
     }
 
     companion object {
         const val TAG: String = "PodsService"
+
+        @Volatile var isRunning: Boolean = false
+            private set
     }
 }

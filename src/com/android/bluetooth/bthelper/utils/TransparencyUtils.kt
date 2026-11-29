@@ -70,7 +70,12 @@ data class TransparencySettings(
     }
 }
 
-fun parseTransparencySettingsResponse(data: ByteArray): TransparencySettings {
+private const val MIN_TRANSPARENCY_RESPONSE_BYTES = 100
+
+fun parseTransparencySettingsResponse(data: ByteArray): TransparencySettings? {
+    if (data.size < MIN_TRANSPARENCY_RESPONSE_BYTES) {
+        return null
+    }
     val buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
 
     val enabled = buffer.float

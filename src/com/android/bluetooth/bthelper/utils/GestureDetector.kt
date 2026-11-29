@@ -15,34 +15,50 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class GestureDetector(context: Context, private val stopHeadTracking: () -> Unit) {
-    private val audio = GestureFeedback(context)
+class GestureDetector(
+    context: Context,
+    private val serviceScope: CoroutineScope,
+    private val stopHeadTracking: () -> Unit,
+) {
+    private val appContext = context.applicationContext
+    private val audioLock = Any()
+    @Volatile private var audio: GestureFeedback? = null
     private val gestureProcessor = GestureProcessor()
 
-    private var isRunning = false
+    @Volatile private var isRunning = false
     private var detectionJob: Job? = null
-    private var gestureDetectedCallback: ((Boolean) -> Unit)? = null
+    @Volatile private var gestureDetectedCallback: ((Boolean) -> Unit)? = null
 
+    private fun getOrCreateAudio(): GestureFeedback {
+        audio?.let { return it }
+        return synchronized(audioLock) {
+            audio ?: GestureFeedback(appContext).also { audio = it }
+        }
+    }
+
+    @Synchronized
     fun startDetection(doNotStop: Boolean = false, onGestureDetected: (Boolean) -> Unit) {
         if (isRunning) return
 
         isRunning = true
         gestureDetectedCallback = onGestureDetected
+        val feedback = getOrCreateAudio()
 
         gestureProcessor.clearData()
 
         detectionJob =
-            CoroutineScope(Dispatchers.Default).launch {
-                while (isRunning) {
+            serviceScope.launch(Dispatchers.Default) {
+                while (isActive && isRunning) {
                     delay(50)
 
                     val gesture = gestureProcessor.detectGestures()
                     if (gesture != null) {
                         withContext(Dispatchers.Main) {
-                            audio.playConfirmation(gesture)
+                            feedback.playConfirmation(gesture)
 
                             gestureDetectedCallback?.invoke(gesture)
                             stopDetection(doNotStop)
@@ -53,6 +69,7 @@ class GestureDetector(context: Context, private val stopHeadTracking: () -> Unit
             }
     }
 
+    @Synchronized
     fun stopDetection(doNotStop: Boolean = false) {
         if (!isRunning) return
 
@@ -67,6 +84,16 @@ class GestureDetector(context: Context, private val stopHeadTracking: () -> Unit
 
     fun processHeadOrientation(horizontal: Int, vertical: Int) {
         if (!isRunning) return
-        gestureProcessor.processHeadOrientation(horizontal, vertical, audio)
+        val feedback = audio ?: return
+        gestureProcessor.processHeadOrientation(horizontal, vertical, feedback)
+    }
+
+    @Synchronized
+    fun release() {
+        stopDetection(doNotStop = true)
+        synchronized(audioLock) {
+            audio?.release()
+            audio = null
+        }
     }
 }
