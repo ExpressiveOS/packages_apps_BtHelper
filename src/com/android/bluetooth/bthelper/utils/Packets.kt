@@ -61,6 +61,18 @@ data class Battery(val component: Int, val level: Int, val status: Int) : Parcel
             writeInt(status)
         }
     }
+
+    companion object CREATOR : Parcelable.Creator<Battery> {
+        override fun createFromParcel(parcel: Parcel): Battery {
+            return Battery(
+                component = parcel.readInt(),
+                level = parcel.readInt(),
+                status = parcel.readInt(),
+            )
+        }
+
+        override fun newArray(size: Int): Array<Battery?> = arrayOfNulls(size)
+    }
 }
 
 enum class NoiseControlMode {
@@ -84,6 +96,7 @@ class AirPodsNotifications {
         }
 
         fun setStatus(data: ByteArray) {
+            if (data.size < 8) return
             status = listOf(data[6], data[7])
         }
 
@@ -129,14 +142,15 @@ class AirPodsNotifications {
             }
         }
 
-        val name: String =
-            when (status) {
-                1 -> "OFF"
-                2 -> "ON"
-                3 -> "TRANSPARENCY"
-                4 -> "ADAPTIVE"
-                else -> "UNKNOWN"
-            }
+        val name: String
+            get() =
+                when (status) {
+                    1 -> "OFF"
+                    2 -> "ON"
+                    3 -> "TRANSPARENCY"
+                    4 -> "ADAPTIVE"
+                    else -> "UNKNOWN"
+                }
     }
 
     class BatteryNotification {
@@ -295,6 +309,7 @@ class AirPodsNotifications {
         }
 
         fun setData(data: ByteArray) {
+            if (data.size < 10) return
             status = data[9]
         }
     }

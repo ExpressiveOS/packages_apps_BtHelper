@@ -39,30 +39,39 @@ class StartupReceiver : BroadcastReceiver() {
     }
 
     private fun isPods(device: BluetoothDevice?): Boolean {
-        return device?.uuids?.contains(Constants.PODS_UUID) ?: false
+        return try {
+            device?.uuids?.contains(Constants.PODS_UUID) ?: false
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Missing permission reading UUIDs", e)
+            false
+        }
     }
 
     private fun onPodsDetected(context: Context, intent: Intent, device: BluetoothDevice) {
         if (!isPods(device)) return
 
         when (intent.action) {
-            BluetoothDevice.ACTION_NAME_CHANGED -> {
-                maybeRenamePods(context, intent, device)
+            BluetoothDevice.ACTION_ACL_CONNECTED -> maybeStartPodsService(context, device)
+            BluetoothDevice.ACTION_ACL_DISCONNECTED -> maybeStopPodsService(context, device)
+            BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                val bondState =
+                    intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+                if (bondState == BluetoothDevice.BOND_NONE) {
+                    maybeStopPodsService(context, device)
+                }
             }
-            else -> {
-                btProfileChanges(context, intent, device)
-            }
+            else -> btProfileChanges(context, intent, device)
         }
     }
 
     private fun btProfileChanges(context: Context, intent: Intent, device: BluetoothDevice) {
-        var state: Int = BluetoothAdapter.ERROR
-        try {
-            state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothAdapter.ERROR)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to get profile state", e)
-            return
-        }
+        val state: Int =
+            try {
+                intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothAdapter.ERROR)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to get profile state", e)
+                return
+            }
 
         when (state) {
             BluetoothProfile.STATE_CONNECTED -> maybeStartPodsService(context, device)
@@ -80,21 +89,11 @@ class StartupReceiver : BroadcastReceiver() {
     }
 
     private fun maybeStopPodsService(context: Context, device: BluetoothDevice) {
+        if (!PodsService.isRunning) return
         val serviceIntent =
             Intent(context, PodsService::class.java).apply {
                 this.action = Constants.ACTION_DISCONNECTED
                 putExtra(BluetoothDevice.EXTRA_DEVICE, device)
-            }
-        context.startServiceAsUser(serviceIntent, UserHandle.CURRENT)
-    }
-
-    private fun maybeRenamePods(context: Context, intent: Intent, device: BluetoothDevice) {
-        val name: String? = intent.getStringExtra(BluetoothDevice.EXTRA_NAME) ?: ""
-        val serviceIntent =
-            Intent(context, PodsService::class.java).apply {
-                this.action = Constants.ACTION_NAME_CHANGED
-                putExtra(BluetoothDevice.EXTRA_DEVICE, device)
-                putExtra(BluetoothDevice.EXTRA_NAME, name)
             }
         context.startServiceAsUser(serviceIntent, UserHandle.CURRENT)
     }

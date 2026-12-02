@@ -39,6 +39,7 @@ class UuidReceiver(val listener: PodsUuidListener) : BroadcastReceiver() {
         if (isRegistered) {
             onDestroy()
         }
+        handler.removeCallbacks(timeoutRunnable)
         handler.removeCallbacksAndMessages(null)
         _context = context
         context.registerReceiver(this, uuidFilter, Context.RECEIVER_EXPORTED)
@@ -72,10 +73,15 @@ class UuidReceiver(val listener: PodsUuidListener) : BroadcastReceiver() {
             return
         }
 
-        _context?.unregisterReceiver(this)
-        isRegistered = false
-        _context = null
-        _device = null
-        handler.removeCallbacksAndMessages(timeoutRunnable)
+        try {
+            _context?.unregisterReceiver(this)
+        } catch (_: IllegalArgumentException) {
+        } finally {
+            isRegistered = false
+            _context = null
+            _device = null
+            handler.removeCallbacks(timeoutRunnable)
+            handler.removeCallbacksAndMessages(null)
+        }
     }
 }

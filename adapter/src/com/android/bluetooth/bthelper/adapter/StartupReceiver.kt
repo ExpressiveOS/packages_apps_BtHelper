@@ -21,28 +21,25 @@ class StartupReceiver : BroadcastReceiver() {
         BtActionsFilter.onCreate()
     }
 
-    var macAddress = ""
-
     override fun onReceive(context: Context?, intent: Intent?) {
         if (intent == null || context == null) return
+
+        val action = intent.action
+        if (action == null || !BtActionsFilter.shouldHandleAction(action)) return
 
         val device: BluetoothDevice =
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                 ?: return
 
-        macAddress = device?.address ?: ""
-
-        val action = intent.action
-        if (action == null || !BtActionsFilter.shouldHandleAction(action)) return
-
-        onActionReceived(context, intent, device)
+        onActionReceived(intent, device)
     }
 
-    private fun onActionReceived(context: Context, intent: Intent, device: BluetoothDevice) {
+    private fun onActionReceived(intent: Intent, device: BluetoothDevice) {
         if (intent.action != Constants.ACTION_SET_SLICE) {
             return
         }
 
+        val macAddress = device.address ?: ""
         when (intent.getIntExtra(Constants.EXTRA_METADATA_KEY, -255335)) {
             BluetoothDevice.METADATA_ENHANCED_SETTINGS_UI_URI -> {
                 device.setMetadataString(

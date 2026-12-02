@@ -10,6 +10,8 @@ package com.android.bluetooth.bthelper.utils
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
@@ -19,30 +21,40 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  */
 object AACPManager {
 
-    var controlCommandStatusList: MutableList<ControlCommandStatus> =
-        mutableListOf<ControlCommandStatus>()
-    var controlCommandListeners:
-        MutableMap<ControlCommandIdentifiers, MutableList<ControlCommandListener>> =
-        mutableMapOf()
+    private val statusLock = Any()
+    private val writeLock = Any()
 
+    var controlCommandStatusList: MutableList<ControlCommandStatus> =
+        CopyOnWriteArrayList<ControlCommandStatus>()
+    var controlCommandListeners:
+        ConcurrentHashMap<ControlCommandIdentifiers, MutableList<ControlCommandListener>> =
+        ConcurrentHashMap()
+
+    @Volatile
     var owns: Boolean = false
         private set
 
+    @Volatile
     var oldConnectedDevices: List<ConnectedDevice> = listOf()
         private set
 
+    @Volatile
     var connectedDevices: List<ConnectedDevice> = listOf()
         private set
 
+    @Volatile
     var audioSource: AudioSource? = null
         private set
 
+    @Volatile
     var eqData = FloatArray(8) { 0.0f }
         private set
 
+    @Volatile
     var eqOnPhone: Boolean = false
         private set
 
+    @Volatile
     var eqOnMedia: Boolean = false
         private set
 
@@ -54,20 +66,17 @@ object AACPManager {
         identifier: ControlCommandIdentifiers,
         value: ByteArray,
     ) {
-        val existingStatus = getControlCommandStatus(identifier)
-        if (existingStatus?.value?.contentEquals(value) == true) {
-            controlCommandStatusList.remove(existingStatus)
+        val valueCopy = value.copyOf()
+        synchronized(statusLock) {
+            controlCommandStatusList.removeAll { it.identifier == identifier }
+            controlCommandStatusList.add(ControlCommandStatus(identifier, valueCopy))
+            if (identifier == ControlCommandIdentifiers.OWNS_CONNECTION) {
+                owns = valueCopy.isNotEmpty() && valueCopy[0] == 0x01.toByte()
+            }
         }
-        if (existingStatus != null) {
-            controlCommandStatusList.remove(existingStatus)
-        }
+        val command = ControlCommand(identifier.value, valueCopy)
         controlCommandListeners[identifier]?.forEach { listener ->
-            listener.onControlCommandReceived(ControlCommand(identifier.value, value))
-        }
-        controlCommandStatusList.add(ControlCommandStatus(identifier, value))
-
-        if (identifier == ControlCommandIdentifiers.OWNS_CONNECTION) {
-            owns = value.isNotEmpty() && value[0] == 0x01.toByte()
+            listener.onControlCommandReceived(command)
         }
     }
 
@@ -119,7 +128,11 @@ object AACPManager {
         identifier: ControlCommandIdentifiers,
         callback: ControlCommandListener,
     ) {
-        controlCommandListeners.getOrPut(identifier) { mutableListOf() }.add(callback)
+        val list =
+            controlCommandListeners.computeIfAbsent(identifier) {
+                CopyOnWriteArrayList<ControlCommandListener>()
+            }
+        list.add(callback)
     }
 
     fun unregisterControlCommandListener(
@@ -129,7 +142,7 @@ object AACPManager {
         controlCommandListeners[identifier]?.remove(callback)
     }
 
-    private var callback: PacketCallback? = null
+    @Volatile private var callback: PacketCallback? = null
 
     fun setPacketCallback(callback: PacketCallback) {
         this.callback = callback
@@ -157,70 +170,50 @@ object AACPManager {
     }
 
     fun sendControlCommand(identifier: Byte, value: ByteArray): Boolean {
+        val commandId = ControlCommandIdentifiers.fromByte(identifier) ?: return false
         val controlPacket = createControlCommandPacket(identifier, value)
-        setControlCommandStatusValue(
-            ControlCommandIdentifiers.fromByte(identifier) ?: return false,
-            value,
-        )
+        setControlCommandStatusValue(commandId, value)
         return sendDataPacket(controlPacket)
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
     fun sendControlCommand(identifier: Byte, value: Byte): Boolean {
-        val controlPacket = createControlCommandPacket(identifier, byteArrayOf(value))
-        setControlCommandStatusValue(
-            ControlCommandIdentifiers.fromByte(identifier) ?: return false,
-            byteArrayOf(value),
-        )
-        return sendDataPacket(controlPacket)
+        return sendControlCommand(identifier, byteArrayOf(value))
     }
 
     fun sendControlCommand(identifier: Byte, value: Boolean): Boolean {
-        val controlPacket =
-            createControlCommandPacket(
-                identifier,
-                if (value) byteArrayOf(0x01) else byteArrayOf(0x02),
-            )
-        setControlCommandStatusValue(
-            ControlCommandIdentifiers.fromByte(identifier) ?: return false,
+        return sendControlCommand(
+            identifier,
             if (value) byteArrayOf(0x01) else byteArrayOf(0x02),
         )
-        return sendDataPacket(controlPacket)
     }
 
     fun sendControlCommand(identifier: Byte, value: Int): Boolean {
-        val controlPacket = createControlCommandPacket(identifier, byteArrayOf(value.toByte()))
-        setControlCommandStatusValue(
-            ControlCommandIdentifiers.fromByte(identifier) ?: return false,
-            byteArrayOf(value.toByte()),
-        )
-        return sendDataPacket(controlPacket)
+        return sendControlCommand(identifier, byteArrayOf(value.toByte()))
     }
 
     fun parseProximityKeysResponse(data: ByteArray): Map<ProximityKeyType, ByteArray> {
-        if (data.size < 4) {
-            return emptyMap<ProximityKeyType, ByteArray>()
+        if (data.size < 7) {
+            return emptyMap()
         }
         if (data[4] != Opcodes.PROXIMITY_KEYS_RSP) {
-            return emptyMap<ProximityKeyType, ByteArray>()
+            return emptyMap()
         }
-        val keyCount = data[6].toInt()
+        val keyCount = data[6].toInt() and 0xFF
         val keys = mutableMapOf<ProximityKeyType, ByteArray>()
         var offset = 7
         for (i in 0 until keyCount) {
-            if (offset + 3 >= data.size) {
-                return emptyMap<ProximityKeyType, ByteArray>()
+            if (offset + 4 > data.size) {
+                return emptyMap()
             }
             val keyType = data[offset]
-            val keyLength = data[offset + 2].toInt()
+            val keyLength = data[offset + 2].toInt() and 0xFF
             offset += 4
             if (offset + keyLength > data.size) {
-                return emptyMap<ProximityKeyType, ByteArray>()
+                return emptyMap()
             }
             val key = ByteArray(keyLength)
             System.arraycopy(data, offset, key, 0, keyLength)
-            val proxKeyType =
-                ProximityKeyType.fromByte(keyType) ?: return emptyMap<ProximityKeyType, ByteArray>()
+            val proxKeyType = ProximityKeyType.fromByte(keyType) ?: return emptyMap()
             keys[proxKeyType] = key
             offset += keyLength
         }
@@ -237,12 +230,16 @@ object AACPManager {
         return opcode + data
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
     fun receivePacket(packet: ByteArray) {
-        if (!packet.toHexString().startsWith("04000400")) {
+        if (packet.size < 6) {
             return
         }
-        if (packet.size < 6) {
+        if (
+            packet[0] != 0x04.toByte() ||
+                packet[1] != 0x00.toByte() ||
+                packet[2] != 0x04.toByte() ||
+                packet[3] != 0x00.toByte()
+        ) {
             return
         }
 
@@ -254,18 +251,9 @@ object AACPManager {
             }
             Opcodes.CONTROL_COMMAND -> {
                 val controlCommand = ControlCommand.fromByteArray(packet) ?: return
-                setControlCommandStatusValue(
-                    ControlCommandIdentifiers.fromByte(controlCommand.identifier) ?: return,
-                    controlCommand!!.value,
-                )
-
                 val controlCommandIdentifier =
-                    ControlCommandIdentifiers.fromByte(controlCommand.identifier)
-                if (controlCommandIdentifier != null) {
-                    controlCommandListeners[controlCommandIdentifier]?.forEach { listener ->
-                        listener.onControlCommandReceived(controlCommand)
-                    }
-                }
+                    ControlCommandIdentifiers.fromByte(controlCommand.identifier) ?: return
+                setControlCommandStatusValue(controlCommandIdentifier, controlCommand.value)
 
                 if (controlCommandIdentifier == ControlCommandIdentifiers.OWNS_CONNECTION) {
                     callback?.onOwnershipChangeReceived(owns)
@@ -304,27 +292,18 @@ object AACPManager {
                 callback?.onConnectedDevicesReceived(connectedDevices)
             }
             Opcodes.SMART_ROUTING_RESP -> {
+                if (packet.size < 12) {
+                    return
+                }
                 val packetString = packet.decodeToString()
                 val sender =
                     packet.sliceArray(6..11).reversedArray().joinToString(":") { "%02X".format(it) }
 
-                // if (connectedDevices.find { it.mac == sender }?.type == null &&
-                // packetString.contains("btName")) {
-                //     val nameStartIndex = packetString.indexOf("btName") + 8
-                //     val nameEndIndex = if (packetString.contains("other"))
-                // (packetString.indexOf("otherDevice") - 1) else
-                // (packetString.indexOf("nearbyAudio") - 1)
-                //     val name = packet.sliceArray(nameStartIndex..nameEndIndex).decodeToString()
-                //     connectedDevices.find { it.mac == sender }?.type = name
-                //     Log.d(TAG, "Device $sender is named $name")
-                // } // doesn't work, it's different for Mac and iPad. just hardcoding for now
                 if ("iPad" in packetString) {
                     connectedDevices.find { it.mac == sender }?.type = "iPad"
                 } else if ("Mac" in packetString) {
                     connectedDevices.find { it.mac == sender }?.type = "Mac"
-                } else if (
-                    "iPhone" in packetString
-                ) { // not sure if this is it - don't have an iphone
+                } else if ("iPhone" in packetString) {
                     connectedDevices.find { it.mac == sender }?.type = "iPhone"
                 } else if ("Linux" in packetString) {
                     connectedDevices.find { it.mac == sender }?.type = "Linux"
@@ -351,18 +330,8 @@ object AACPManager {
 
                 eqOnMedia = (packet[10] == 0x01.toByte())
                 eqOnPhone = (packet[11] == 0x01.toByte())
-                // there are 4 eqs. i am not sure what those are for, maybe all 4 listening modes,
-                // or maybe phone+media left+right, but then there shouldn't be another flag for
-                // phone/media enabled. just directly the EQ... weird.
-                // the EQs are little endian floats
                 val eq1 =
                     ByteBuffer.wrap(packet, 12, 32).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-                val eq2 =
-                    ByteBuffer.wrap(packet, 44, 32).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-                val eq3 =
-                    ByteBuffer.wrap(packet, 76, 32).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-                val eq4 =
-                    ByteBuffer.wrap(packet, 108, 32).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
 
                 // for now, taking just the first EQ
                 eqData = FloatArray(8) { i -> eq1.get(i) }
@@ -402,6 +371,8 @@ object AACPManager {
             0x01,
             0x00,
             0x02,
+            0x00,
+            0x00,
             0x00,
             0x00,
             0x00,
@@ -540,14 +511,14 @@ object AACPManager {
     }
 
     fun createRenamePacket(name: String): ByteArray {
-        val nameBytes = name.toByteArray()
-        val size = nameBytes.size
+        val rawBytes = name.toByteArray()
+        val size = minOf(rawBytes.size, 255)
         val packet = ByteArray(5 + size)
         packet[0] = Opcodes.RENAME
         packet[1] = 0x00
         packet[2] = size.toByte()
         packet[3] = 0x00
-        System.arraycopy(nameBytes, 0, packet, 4, size)
+        System.arraycopy(rawBytes, 0, packet, 4, size)
 
         return packet
     }
@@ -555,9 +526,9 @@ object AACPManager {
     fun sendMediaInformationNewDevice(selfMacAddress: String, targetMacAddress: String): Boolean {
         if (
             selfMacAddress.length != 17 ||
-                !selfMacAddress.matches(Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")) ||
+                !selfMacAddress.matches(MAC_REGEX) ||
                 targetMacAddress.length != 17 ||
-                !targetMacAddress.matches(Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"))
+                !targetMacAddress.matches(MAC_REGEX)
         ) {
             return false
         }
@@ -601,10 +572,7 @@ object AACPManager {
     }
 
     fun sendHijackRequest(selfMacAddress: String): Boolean {
-        if (
-            selfMacAddress.length != 17 ||
-                !selfMacAddress.matches(Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"))
-        ) {
+        if (selfMacAddress.length != 17 || !selfMacAddress.matches(MAC_REGEX)) {
             return false
         }
         var success = false
@@ -644,16 +612,10 @@ object AACPManager {
     }
 
     fun sendMediaInformataion(selfMacAddress: String, streamingState: Boolean = false): Boolean {
-        if (
-            selfMacAddress.length != 17 ||
-                !selfMacAddress.matches(Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"))
-        ) {
+        if (selfMacAddress.length != 17 || !selfMacAddress.matches(MAC_REGEX)) {
             return false
         }
-        val targetMac = connectedDevices.find { it.mac != selfMacAddress }?.mac
-        if (targetMac == null) {
-            return false
-        }
+        val targetMac = connectedDevices.find { it.mac != selfMacAddress }?.mac ?: return false
         return sendDataPacket(
             createMediaInformationPacket(selfMacAddress, targetMac, streamingState)
         )
@@ -677,25 +639,20 @@ object AACPManager {
         )
         buffer.put(byteArrayOf(0x01, 0xE5.toByte(), 0x4A)) // unknown, constant
         buffer.put("PlayingApp".toByteArray())
-        buffer.put(byteArrayOf(0x56)) // 'V', seems like a identifier or a separator
-        buffer.put(
-            "com.google.ios.youtube".toByteArray()
-        ) // package name, hardcoding for now, aforementioned reason
-        buffer.put(byteArrayOf(0x52)) // 'R'
+        buffer.put(byteArrayOf(0x56)) // V, seems like a identifier or a separator
+        buffer.put("com.google.ios.youtube".toByteArray())
+        buffer.put(byteArrayOf(0x52)) // R
         buffer.put("HostStreamingState".toByteArray())
-        buffer.put(byteArrayOf(0x42)) // 'B'
+        buffer.put(byteArrayOf(0x42)) // B
         buffer.put((if (streamingState) "YES" else "NO").toByteArray()) // streaming state
-        buffer.put(0x49) // 'I'
+        buffer.put(0x49) // I
         buffer.put("btAddress".toByteArray()) // self MAC
-        buffer.put(0x51) // 'Q'
+        buffer.put(0x51) // Q
         buffer.put(selfMacAddress.toByteArray()) // self MAC
         buffer.put("btName".toByteArray()) // self name
-        buffer.put(0x47) // 'D'
-        buffer.put(
-            "Android".toByteArray()
-        ) // if set to iPad, shows "Moved to iPad", but most likely we're running on a phone.
-        // setting to anything else of the same length will show iPhone instead.
-        buffer.put(0x58) // 'X'
+        buffer.put(0x47) // D
+        buffer.put("Android".toByteArray())
+        buffer.put(0x58) // X
         buffer.put("otherDevice".toByteArray())
         buffer.put("AudioCategory".toByteArray())
         buffer.put(byteArrayOf(0x31, 0x2D, 0x01))
@@ -704,17 +661,11 @@ object AACPManager {
     }
 
     fun sendSmartRoutingShowUI(selfMacAddress: String): Boolean {
-        if (
-            selfMacAddress.length != 17 ||
-                !selfMacAddress.matches(Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"))
-        ) {
+        if (selfMacAddress.length != 17 || !selfMacAddress.matches(MAC_REGEX)) {
             return false
         }
 
-        val targetMac = connectedDevices.find { it.mac != selfMacAddress }?.mac
-        if (targetMac == null) {
-            return false
-        }
+        val targetMac = connectedDevices.find { it.mac != selfMacAddress }?.mac ?: return false
         return sendDataPacket(createSmartRoutingShowUIPacket(targetMac))
     }
 
@@ -727,10 +678,10 @@ object AACPManager {
         buffer.put(byteArrayOf(0x7E, 0x00))
         buffer.put(byteArrayOf(0x01, 0xE6.toByte(), 0x5B))
         buffer.put("SmartRoutingKeyShowNearbyUI".toByteArray())
-        buffer.put(0x01) // separator?
+        buffer.put(0x01) // separator
         buffer.put(0x4A)
         buffer.put("localscore".toByteArray())
-        buffer.put(0x31, 0x2D)
+        buffer.put(byteArrayOf(0x31, 0x2D))
         buffer.put(0x01)
         buffer.put(0x46)
         buffer.put("reasonHhijackv2".toByteArray())
@@ -781,9 +732,9 @@ object AACPManager {
     fun sendAddTiPiDevice(selfMacAddress: String, targetMacAddress: String): Boolean {
         if (
             selfMacAddress.length != 17 ||
-                !selfMacAddress.matches(Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")) ||
+                !selfMacAddress.matches(MAC_REGEX) ||
                 targetMacAddress.length != 17 ||
-                !targetMacAddress.matches(Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}"))
+                !targetMacAddress.matches(MAC_REGEX)
         ) {
             return false
         }
@@ -798,7 +749,7 @@ object AACPManager {
         )
         buffer.put(byteArrayOf(0x52, 0x00))
         buffer.put(byteArrayOf(0x01, 0xE5.toByte()))
-        buffer.put(0x48) // 'H'
+        buffer.put(0x48) // H
         buffer.put("idleTime".toByteArray())
         buffer.put(byteArrayOf(0x08, 0x47))
         buffer.put("newTipi".toByteArray())
@@ -840,23 +791,28 @@ object AACPManager {
                 if (data.size < 4) {
                     return null
                 }
-                if (
-                    data[0] == 0x04.toByte() &&
-                        data[1] == 0x00.toByte() &&
-                        data[2] == 0x04.toByte() &&
-                        data[3] == 0x00.toByte()
-                ) {
-                    val newData = ByteArray(data.size - 4)
-                    System.arraycopy(data, 4, newData, 0, data.size - 4)
-                    return fromByteArray(newData)
-                }
-                if (data[0] != Opcodes.CONTROL_COMMAND) {
+                val payload =
+                    if (
+                        data[0] == 0x04.toByte() &&
+                            data[1] == 0x00.toByte() &&
+                            data[2] == 0x04.toByte() &&
+                            data[3] == 0x00.toByte()
+                    ) {
+                        data.copyOfRange(4, data.size)
+                    } else {
+                        data
+                    }
+
+                if (payload.size < 7) {
                     return null
                 }
-                val identifier = data[2]
+                if (payload[0] != Opcodes.CONTROL_COMMAND) {
+                    return null
+                }
+                val identifier = payload[2]
 
                 val value = ByteArray(4)
-                System.arraycopy(data, 3, value, 0, 4)
+                System.arraycopy(payload, 3, value, 0, 4)
 
                 val trimmedValue = value.dropLastWhile { it == 0x00.toByte() }.toByteArray()
                 val finalValue = if (trimmedValue.isEmpty()) byteArrayOf(0x00) else trimmedValue
@@ -865,7 +821,6 @@ object AACPManager {
         }
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
     fun sendStemConfigPacket(
         singlePressCustomized: Boolean = false,
         doublePressCustomized: Boolean = false,
@@ -881,27 +836,21 @@ object AACPManager {
         return sendControlCommand(ControlCommandIdentifiers.STEM_CONFIG.value, value)
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
     fun sendPacket(packet: ByteArray): Boolean {
-        try {
-            if (packet[4] == Opcodes.CONTROL_COMMAND) {
-                val controlCommand = ControlCommand.fromByteArray(packet) ?: return false
-                setControlCommandStatusValue(
-                    ControlCommandIdentifiers.fromByte(controlCommand.identifier) ?: return false,
-                    controlCommand.value,
-                )
+        if (packet.isEmpty()) return false
+        return synchronized(writeLock) {
+            try {
+                val socket = BluetoothConnectionManager.currentSocket
+                if (socket?.isConnected == true) {
+                    socket.outputStream?.write(packet)
+                    socket.outputStream?.flush()
+                    true
+                } else {
+                    false
+                }
+            } catch (e: Exception) {
+                false
             }
-
-            val socket = BluetoothConnectionManager.currentSocket
-            if (socket?.isConnected == true) {
-                socket.outputStream?.write(packet)
-                socket.outputStream?.flush()
-                return true
-            } else {
-                return false
-            }
-        } catch (e: Exception) {
-            return false
         }
     }
 
@@ -937,7 +886,7 @@ object AACPManager {
     }
 
     fun parseAudioSourceResponse(data: ByteArray): Pair<String, AudioSourceType>? {
-        if (data.size < 9) {
+        if (data.size < 13) {
             return null
         }
         if (data[4] != Opcodes.AUDIO_SOURCE) {
@@ -951,14 +900,15 @@ object AACPManager {
     }
 
     fun parseConnectedDevicesResponse(data: ByteArray): List<ConnectedDevice> {
-        if (data.size < 8) {
+        if (data.size < 9) {
             return emptyList()
         }
         if (data[4] != Opcodes.CONNECTED_DEVICES) {
             return emptyList()
         }
-        val deviceCount = data[8].toInt()
+        val deviceCount = data[8].toInt() and 0xFF
         val devices = mutableListOf<ConnectedDevice>()
+        val previousDevices = connectedDevices
 
         var offset = 9
         for (i in 0 until deviceCount) {
@@ -969,7 +919,7 @@ object AACPManager {
             val mac = macBytes.joinToString(":") { "%02X".format(it) }
             val info1 = data[offset + 6]
             val info2 = data[offset + 7]
-            val existingDevice = devices.find { it.mac == mac }
+            val existingDevice = previousDevices.find { it.mac == mac }
             devices.add(ConnectedDevice(mac, info1, info2, existingDevice?.type))
             offset += 8
         }
@@ -991,20 +941,24 @@ object AACPManager {
                 0xFF.toByte(),
                 0xFF.toByte(),
                 0xFF.toByte(),
+                0xFF.toByte(),
             )
         )
     }
 
     fun disconnected() {
-        controlCommandStatusList.clear()
+        synchronized(statusLock) {
+            controlCommandStatusList.clear()
+            owns = false
+        }
         controlCommandListeners.clear()
-        owns = false
         oldConnectedDevices = listOf()
         connectedDevices = listOf()
         audioSource = null
     }
 
     private const val TAG = "AACPManager"
+    private val MAC_REGEX = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
 
     object Opcodes {
         const val SET_FEATURE_FLAGS: Byte = 0x4D

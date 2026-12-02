@@ -9,11 +9,13 @@ import android.content.Context
 import android.content.res.TypedArray
 import android.net.Uri
 import android.util.Log
+import android.view.ContextThemeWrapper
 import androidx.slice.Slice
 import androidx.slice.SliceProvider
 import androidx.slice.builders.ListBuilder
 import com.android.bluetooth.bthelper.adapter.Constants
 import com.android.bluetooth.bthelper.adapter.R
+import com.android.settingslib.widget.theme.R as themeR
 
 class BtHelperSliceProvider : SliceProvider() {
 
@@ -44,14 +46,15 @@ class BtHelperSliceProvider : SliceProvider() {
     }
 
     private fun createBtHelperSlice(sliceUri: Uri): Slice? {
-        val context = mContext
+        val context = mContext ?: return null
+        val themedContext =
+            ContextThemeWrapper(context, themeR.style.Theme_SubSettingsBase_Expressive)
 
-        if (context == null) return null
+        val MORE_SETTINGS_TITLE: String = themedContext.getString(R.string.more_settings_title)
+        val MORE_SETTINGS_SUBTITLE: String =
+            themedContext.getString(R.string.more_settings_subtitle)
 
-        val MORE_SETTINGS_TITLE: String = context.getString(R.string.more_settings_title)
-        val MORE_SETTINGS_SUBTITLE: String = context.getString(R.string.more_settings_subtitle)
-
-        val listBuilder: ListBuilder = ListBuilder(context, sliceUri, INFINITY)
+        val listBuilder: ListBuilder = ListBuilder(themedContext, sliceUri, INFINITY)
 
         listBuilder.addRow(
             SliceCreator(
@@ -61,13 +64,13 @@ class BtHelperSliceProvider : SliceProvider() {
                     false,
                     Constants.ACTION_PENDING_INTENT,
                     Constants.EXTRA_NONE,
-                    context,
+                    themedContext,
                     Constants.SLICE_MAIN,
                 )
                 .getSettingRow(sliceUri)
         )
 
-        listBuilder.setAccentColor(getColorAccentDefaultColor(context))
+        listBuilder.setAccentColor(getColorAccentDefaultColor(themedContext))
         return listBuilder.build()
     }
 
@@ -77,15 +80,23 @@ class BtHelperSliceProvider : SliceProvider() {
         /** Constant representing infinity. */
         private const val INFINITY: Long = -1
 
-        private fun getColorAccentDefaultColor(context: Context): Int {
-            return getColorAttrDefaultColor(context, android.R.attr.colorAccent, 0)
+        private fun getColorAccentDefaultColor(themedContext: Context): Int {
+            val fallbackColor =
+                themedContext.getColor(themeR.color.settingslib_materialColorPrimary)
+            return getColorAttrDefaultColor(
+                themedContext,
+                android.R.attr.colorAccent,
+                fallbackColor,
+            )
         }
 
         private fun getColorAttrDefaultColor(context: Context, attr: Int, defValue: Int): Int {
             val ta: TypedArray = context.obtainStyledAttributes(intArrayOf(attr))
-            val colorAccent: Int = ta.getColor(0, defValue)
-            ta.recycle()
-            return colorAccent
+            return try {
+                ta.getColor(0, defValue)
+            } finally {
+                ta.recycle()
+            }
         }
     }
 }
