@@ -17,6 +17,7 @@ import androidx.preference.Preference
 import androidx.preference.Preference.OnPreferenceChangeListener
 import androidx.preference.PreferenceCategory
 import androidx.preference.SwitchPreferenceCompat
+import androidx.recyclerview.widget.RecyclerView
 import com.android.bluetooth.bthelper.Constants
 import com.android.bluetooth.bthelper.R
 import com.android.bluetooth.bthelper.isLowLatencySupported
@@ -27,6 +28,15 @@ import com.android.settingslib.widget.SettingsBasePreferenceFragment
 class MainSettingsFragment : SettingsBasePreferenceFragment(), OnPreferenceChangeListener {
 
     private var podStatusPref: PodStatusPreference? = null
+
+    private val idleHideScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            when (newState) {
+                RecyclerView.SCROLL_STATE_DRAGGING -> recyclerView.isVerticalScrollBarEnabled = true
+                RecyclerView.SCROLL_STATE_IDLE -> recyclerView.isVerticalScrollBarEnabled = false
+            }
+        }
+    }
 
     private val podsStatusListener = PodsStatusState.Listener { snapshot ->
         view?.post { refreshPodStatus(snapshot) }
@@ -46,6 +56,10 @@ class MainSettingsFragment : SettingsBasePreferenceFragment(), OnPreferenceChang
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        listView?.apply {
+            isVerticalScrollBarEnabled = false
+            addOnScrollListener(idleHideScrollListener)
+        }
 
         podStatusPref = findPreference(KEY_POD_STATUS_HEADER)
 
@@ -81,6 +95,11 @@ class MainSettingsFragment : SettingsBasePreferenceFragment(), OnPreferenceChang
         }
 
         refreshPodStatus(PodsStatusState.resolveSnapshot(requireContext()))
+    }
+
+    override fun onDestroyView() {
+        listView?.removeOnScrollListener(idleHideScrollListener)
+        super.onDestroyView()
     }
 
     override fun onStart() {
